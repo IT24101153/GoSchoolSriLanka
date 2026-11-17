@@ -31,6 +31,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Pick your home, school and stop locations, and share the van position with parents during a trip.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose van photos and bank transfer slips to upload.</string>
 	<key>UIApplicationSceneManifest</key>

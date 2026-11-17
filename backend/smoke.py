@@ -161,6 +161,49 @@ call("POST", f"/admin/users/{parent_id}/reactivate", token=A)
 P = call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secret123"})["token"]
 assert len(call("GET", "/parent/students", token=P)) == 2
 
+# Several devices: a second login keeps the first one signed in; logout only ends its own session
+P2 = call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secret123"})["token"]
+call("GET", "/parent/students", token=P)
+call("POST", "/auth/logout", token=P2, expect=204)
+call("GET", "/parent/students", token=P2, expect=401)
+call("GET", "/parent/students", token=P)
+
+# Profile: parents must keep a home location; drivers cannot shrink the van below the seats taken
+call("PUT", "/auth/profile", {"fullName": "Nimali S", "phoneNumber": "0710000000"}, token=P, expect=400)
+call("PUT", "/auth/profile", {"fullName": "Nimali S", "phoneNumber": "0710000000", "homeAddress": "Colombo 05",
+     "homeLatitude": 6.89, "homeLongitude": 79.86}, token=P)
+me = call("GET", "/auth/me", token=P)
+assert me["user"]["fullName"] == "Nimali S" and me["home"]["homeAddress"] == "Colombo 05" and me["user"]["emailVerified"] is False
+call("POST", "/auth/verify-email", {"code": "000000"}, token=P, expect=400)
+call("PUT", "/driver/vehicle", {"registrationNumber": f"WP-{RUN[:4]}", "capacity": 0}, token=D, expect=400)
+assert call("PUT", "/driver/vehicle", {"registrationNumber": f"WP-{RUN[:4]}", "capacity": 3}, token=D)["capacity"] == 3
+
+# Live trip and ratings need an accepted seat, so they work on whatever this run accepted above
+accepted = [a for a in call("GET", "/parent/applications", token=P) if a["status"] == "Accepted"]
+assert accepted
+if accepted:
+    app = accepted[0]
+    assert app["tripActive"] is False and app["myRating"] is None
+    call("POST", "/driver/trip/location", {"latitude": 6.9, "longitude": 79.86}, token=D, expect=409)
+    call("POST", "/driver/trip/start", {"routeId": app["route"]["id"]}, token=D)
+    call("POST", "/driver/trip/location", {"latitude": 6.9, "longitude": 79.86}, token=D, expect=204)
+    riders = call("GET", "/driver/trip", token=D)["students"]
+    assert any(r["applicationId"] == app["id"] and r["lastEvent"] is None for r in riders)
+    call("POST", "/driver/trip/mark", {"applicationId": app["id"], "type": "PickedUp"}, token=D)
+    t = call("GET", f"/parent/applications/{app['id']}/tracking", token=P)
+    assert t["active"] and t["latitude"] == 6.9 and t["lastEvent"]["type"] == "PickedUp"
+    call("POST", "/driver/trip/stop", token=D, expect=204)
+    t = call("GET", f"/parent/applications/{app['id']}/tracking", token=P)
+    assert not t["active"] and t["latitude"] is None
+
+    driver_id = app["driver"]["id"]
+    call("POST", "/parent/reviews", {"driverId": driver_id, "rating": 6}, token=P, expect=400)
+    call("POST", "/parent/reviews", {"driverId": driver_id, "rating": 4, "comment": "On time"}, token=P)
+    call("POST", "/parent/reviews", {"driverId": driver_id, "rating": 5}, token=P)
+    assert call("GET", "/driver/me", token=D)["rating"] == {"average": 5.0, "count": 1}
+    assert len(call("GET", f"/parent/drivers/{driver_id}/reviews", token=P)) == 1
+print("accepted seats exercised:", len(accepted))
+
 # Passwords: change needs the current one; forgot never reveals whether an email exists; reset rejects a wrong code
 call("POST", "/auth/change-password", {"currentPassword": "wrong", "newPassword": "secret456"}, token=P, expect=400)
 call("POST", "/auth/change-password", {"currentPassword": "secret123", "newPassword": "secret456"}, token=P)

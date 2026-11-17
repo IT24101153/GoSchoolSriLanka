@@ -93,7 +93,7 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
         return Ok(cards.OrderBy(c => c.DistanceKm).Select(Card));
     }
 
-    private record RouteCard(DriverRoute Route, double DistanceKm, int SeatsAvailable);
+    private record RouteCard(DriverRoute Route, double DistanceKm, int SeatsAvailable, List<int> Ratings);
 
     // shortcut: distance is computed in memory over every active route; add a bounding-box prefilter or PostGIS past a few thousand routes
     private async Task<List<RouteCard>> RouteCards(System.Linq.Expressions.Expression<Func<DriverRoute, bool>> filter)
@@ -110,11 +110,14 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
             .GroupBy(a => a.Route.DriverId)
             .Select(g => new { DriverId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.DriverId, x => x.Count);
+        var ratings = (await db.Reviews.Select(r => new { r.DriverId, r.Rating }).ToListAsync())
+            .ToLookup(r => r.DriverId, r => r.Rating);
 
         return routes.Select(r => new RouteCard(
             r,
             r.Stops.Min(s => Geo.DistanceKm(me.HomeLatitude!.Value, me.HomeLongitude!.Value, s.Latitude, s.Longitude)),
-            r.Driver.Vehicle!.Capacity - acceptedByDriver.GetValueOrDefault(r.DriverId))).ToList();
+            r.Driver.Vehicle!.Capacity - acceptedByDriver.GetValueOrDefault(r.DriverId),
+            ratings[r.DriverId].ToList())).ToList();
     }
 
     private static object Card(RouteCard c) => new
@@ -124,6 +127,7 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
         seatsAvailable = c.SeatsAvailable,
         route = Dto.Route(c.Route),
         distanceKm = Math.Round(c.DistanceKm, 1),
+        rating = Dto.Rating(c.Ratings),
     };
 
     // --- Seat applications ---
@@ -155,13 +159,16 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
         var apps = await db.Applications
             .Where(a => a.Student.ParentId == ParentId)
             .Include(a => a.Student)
-            .Include(a => a.Route).ThenInclude(r => r.Driver)
+            .Include(a => a.Route).ThenInclude(r => r.Driver).ThenInclude(d => d.Vehicle)
             .Include(a => a.Stop)
             .OrderByDescending(a => a.AppliedAt)
             .ToListAsync();
+        var myRatings = await db.Reviews.Where(r => r.ParentId == ParentId).ToDictionaryAsync(r => r.DriverId, r => r.Rating);
         return Ok(apps.Select(a => new
         {
             a.Id, a.Status, a.AppliedAt, a.RespondedAt,
+            tripActive = a.Status == ApplicationStatus.Accepted && a.Route.Driver.Vehicle?.TripRouteId == a.RouteId,
+            myRating = myRatings.TryGetValue(a.Route.DriverId, out var mine) ? mine : (int?)null,
             student = new { a.Student.Id, a.Student.Name },
             route = new { a.Route.Id, a.Route.Name, a.Route.PricePerDay, a.Route.PricePerMonth },
             stop = Dto.Stop(a.Stop),
@@ -173,6 +180,57 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
                     : null,
             },
         }));
+    }
+
+    // --- Live tracking ---
+
+    [HttpGet("applications/{id:int}/tracking")]
+    public async Task<IActionResult> Tracking(int id)
+    {
+        var a = await db.Applications.Include(x => x.Stop).Include(x => x.Route).ThenInclude(r => r.Driver).ThenInclude(d => d.Vehicle)
+            .FirstOrDefaultAsync(x => x.Id == id && x.Student.ParentId == ParentId && x.Status == ApplicationStatus.Accepted);
+        if (a is null) return NotFound();
+        var vehicle = a.Route.Driver.Vehicle;
+        var active = vehicle?.TripRouteId == a.RouteId;
+        var today = BillingPeriod.TodayStartUtc();
+        var last = await db.TripEvents.Where(e => e.ApplicationId == id && e.At >= today).OrderByDescending(e => e.At).FirstOrDefaultAsync();
+        return Ok(new
+        {
+            active,
+            // The van's position is only shared while it is driving this child's route.
+            latitude = active ? vehicle!.Latitude : null,
+            longitude = active ? vehicle!.Longitude : null,
+            updatedAt = active ? vehicle!.LocationAt : null,
+            stop = Dto.Stop(a.Stop),
+            lastEvent = last is null ? null : new { last.Type, last.At },
+        });
+    }
+
+    // --- Reviews ---
+
+    [HttpGet("drivers/{driverId:int}/reviews")]
+    public async Task<IActionResult> Reviews(int driverId) =>
+        Ok(await db.Reviews.Where(r => r.DriverId == driverId).OrderByDescending(r => r.CreatedAt)
+            .Select(r => new { r.Id, r.Rating, r.Comment, r.CreatedAt, parent = r.Parent.FullName, mine = r.ParentId == ParentId }).ToListAsync());
+
+    [HttpPost("reviews")]
+    public async Task<IActionResult> Review(ReviewRequest req)
+    {
+        // Only parents whose child actually rides with the driver can rate them.
+        if (!await db.Applications.AnyAsync(a => a.Student.ParentId == ParentId && a.Route.DriverId == req.DriverId && a.Status == ApplicationStatus.Accepted))
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can rate a driver once your child has an accepted seat with them" });
+
+        var review = await db.Reviews.FirstOrDefaultAsync(r => r.DriverId == req.DriverId && r.ParentId == ParentId);
+        if (review is null)
+        {
+            review = new Review { DriverId = req.DriverId, ParentId = ParentId };
+            db.Reviews.Add(review);
+            db.Notify(req.DriverId, $"You received a new {req.Rating}-star rating.");
+        }
+        review.Rating = req.Rating;
+        review.Comment = string.IsNullOrWhiteSpace(req.Comment) ? null : req.Comment.Trim();
+        await db.SaveChangesAsync();
+        return Ok(new { review.Id, review.Rating, review.Comment });
     }
 
     // --- Payments ---
@@ -229,6 +287,8 @@ public record StudentRequest(
     [Range(-180, 180)] double SchoolLongitude,
     string PrimaryContactNumber,
     string EmergencyContactNumber);
+
+public record ReviewRequest(int DriverId, [Range(1, 5)] int Rating, [MaxLength(500)] string? Comment);
 
 public record ApplyRequest(int StudentId, int RouteId, int RouteStopId);
 

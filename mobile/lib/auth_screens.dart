@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'driver_screens.dart';
+import 'map_screens.dart';
 import 'parent_screens.dart';
 import 'widgets.dart';
 
@@ -31,16 +32,58 @@ Future<void> logout(BuildContext context) async {
   Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
 }
 
-/// Change password and log out, shown at the bottom of both profile tabs.
-List<Widget> accountActions(BuildContext context) => [
-      OutlinedButton.icon(
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
-        icon: const Icon(Icons.lock_outline_rounded),
-        label: const Text('Change password'),
+Future<void> pickLanguage(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(tr('Language')),
+        children: [
+          for (final entry in languageNames.entries)
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(context);
+                setLanguage(entry.key);
+              },
+              child: Row(
+                children: [
+                  Icon(entry.key == language.value ? Icons.radio_button_checked : Icons.radio_button_off, color: navy),
+                  const SizedBox(width: 12),
+                  Text(entry.value),
+                ],
+              ),
+            ),
+        ],
       ),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(onPressed: () => logout(context), icon: const Icon(Icons.logout_rounded), label: const Text('Log out')),
-    ];
+    );
+
+/// Account section at the bottom of both profile tabs. [reload] refreshes the profile after an edit.
+List<Widget> accountActions(BuildContext context, Map user, VoidCallback reload) {
+  Future<void> open(Widget screen) async {
+    if (await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => screen)) == true) reload();
+  }
+
+  Widget action(IconData icon, String label, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(onPressed: onTap, icon: Icon(icon), label: Text(tr(label))),
+      );
+
+  return [
+    if (user['emailVerified'] != true)
+      Card(
+        margin: const EdgeInsets.only(bottom: 16),
+        child: ListTile(
+          leading: iconBadge(Icons.mark_email_unread_outlined),
+          title: Text(tr('Verify your email')),
+          subtitle: Text(tr('Confirm your email so you can always recover your account.')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => open(const VerifyEmailScreen()),
+        ),
+      ),
+    action(Icons.edit_outlined, 'Edit profile', () => open(const EditProfileScreen())),
+    action(Icons.lock_outline_rounded, 'Change password', () => open(const ChangePasswordScreen())),
+    action(Icons.language_rounded, 'Language', () => pickLanguage(context)),
+    action(Icons.logout_rounded, 'Log out', () => logout(context)),
+  ];
+}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.message});
@@ -70,6 +113,14 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: const EdgeInsets.all(24),
               children: [
                 Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => pickLanguage(context),
+                    icon: const Icon(Icons.language_rounded, size: 18),
+                    label: Text(languageNames[language.value]!),
+                  ),
+                ),
+                Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
                     width: 56,
@@ -79,9 +130,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Text('Welcome back', style: Theme.of(context).textTheme.headlineMedium),
+                Text(tr('Welcome back'), style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 4),
-                const Text('Log in to GoSchool to manage school rides.', style: TextStyle(color: muted)),
+                Text(tr('Log in to GoSchool to manage school rides.'), style: TextStyle(color: muted)),
                 const SizedBox(height: 28),
                 if (widget.message != null)
                   Container(
@@ -96,7 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(email: _email.text))),
-                    child: const Text('Forgot password?'),
+                    child: Text(tr('Forgot password?')),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -105,10 +156,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('New to GoSchool?', style: TextStyle(color: muted)),
+                    Text(tr('New to GoSchool?'), style: TextStyle(color: muted)),
                     TextButton(
                       onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),
-                      child: const Text('Create account'),
+                      child: Text(tr('Create account')),
                     ),
                   ],
                 ),
@@ -133,8 +184,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _password = TextEditingController();
   final _phone = TextEditingController();
   final _address = TextEditingController();
-  final _latitude = TextEditingController();
-  final _longitude = TextEditingController();
+  LatLng? _home;
   final _registration = TextEditingController();
   final _capacity = TextEditingController();
   final _bankName = TextEditingController();
@@ -154,8 +204,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ? await run(context, () => api.post('/auth/register/parent', {
               ..._common,
               'homeAddress': _address.text,
-              'homeLatitude': parseNum('Home latitude', _latitude.text),
-              'homeLongitude': parseNum('Home longitude', _longitude.text),
+              'homeLatitude': requireLocation('Home location', _home).latitude,
+              'homeLongitude': _home!.longitude,
             }))
         : await run(context, () => api.post('/auth/register/driver', {
               ..._common,
@@ -209,11 +259,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Create account')),
+        appBar: AppBar(title: Text(tr('Create account'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text('I am a', style: TextStyle(color: muted)),
+            Text(tr('I am a'), style: TextStyle(color: muted)),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -230,8 +280,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             if (_role == 'Parent') ...[
               sectionTitle('Home'),
               field(_address, 'Home address'),
-              field(_latitude, 'Home latitude', keyboard: coordinateKeyboard),
-              field(_longitude, 'Home longitude', keyboard: coordinateKeyboard),
+              locationField(context, 'Home location', _home, (p) => setState(() => _home = p)),
             ] else ...[
               sectionTitle('Van'),
               field(_registration, 'Vehicle registration number'),
@@ -269,7 +318,7 @@ class PendingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Account under review'), actions: [notificationsButton(context)]),
+        appBar: AppBar(title: Text(tr('Account under review')), actions: [notificationsButton(context)]),
         body: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -277,15 +326,15 @@ class PendingScreen extends StatelessWidget {
             children: [
               iconBadge(Icons.hourglass_top_rounded, radius: 44),
               const SizedBox(height: 20),
-              const Text(
-                'Your driver account is waiting for GoSchool admin approval. '
-                'You will be able to set up routes once it is approved.',
+              Text(
+                tr('Your driver account is waiting for GoSchool admin approval. '
+                    'You will be able to set up routes once it is approved.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: muted, height: 1.5),
               ),
               const SizedBox(height: 24),
-              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => _check(context), child: const Text('Check status'))),
-              TextButton(onPressed: () => logout(context), child: const Text('Log out')),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => _check(context), child: Text(tr('Check status')))),
+              TextButton(onPressed: () => logout(context), child: Text(tr('Log out'))),
             ],
           ),
         ),
@@ -323,7 +372,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Reset password')),
+        appBar: AppBar(title: Text(tr('Reset password'))),
         body: ListView(
           padding: const EdgeInsets.all(24),
           children: [
@@ -332,7 +381,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             Text(
               _sent
                   ? 'Enter the 6-digit code we emailed to ${_email.text.trim()} and choose a new password. The code expires in 10 minutes.'
-                  : 'Enter your account email and we will send you a 6-digit code to reset your password.',
+                  : tr('Enter your account email and we will send you a 6-digit code to reset your password.'),
               style: const TextStyle(color: muted, height: 1.5),
             ),
             const SizedBox(height: 16),
@@ -346,7 +395,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               const SizedBox(height: 12),
               BusyButton(onPressed: _reset, label: 'Reset password'),
               const SizedBox(height: 4),
-              TextButton(onPressed: () => setState(() => _sent = false), child: const Text('Use a different email or resend')),
+              TextButton(onPressed: () => setState(() => _sent = false), child: Text(tr('Use a different email or resend'))),
             ],
           ],
         ),
@@ -373,7 +422,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Change password')),
+        appBar: AppBar(title: Text(tr('Change password'))),
         body: ListView(
           padding: const EdgeInsets.all(24),
           children: [
@@ -381,6 +430,105 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             field(_next, 'New password (6+ characters)', obscure: true),
             const SizedBox(height: 12),
             BusyButton(onPressed: _save, label: 'Change password'),
+          ],
+        ),
+      );
+}
+
+class EditProfileScreen extends StatelessWidget {
+  const EditProfileScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tr('Edit profile'))),
+        body: Loader<dynamic>(load: () => api.get('/auth/me'), builder: (context, me, reload) => _EditProfileForm(me: me)),
+      );
+}
+
+class _EditProfileForm extends StatefulWidget {
+  const _EditProfileForm({required this.me});
+  final Map me;
+
+  @override
+  State<_EditProfileForm> createState() => _EditProfileFormState();
+}
+
+class _EditProfileFormState extends State<_EditProfileForm> {
+  late final _name = TextEditingController(text: widget.me['user']['fullName']);
+  late final _phone = TextEditingController(text: widget.me['user']['phoneNumber']);
+  late final _address = TextEditingController(text: widget.me['home']['homeAddress'] ?? '');
+  late LatLng? _home = latLngOf(widget.me['home']['homeLatitude'], widget.me['home']['homeLongitude']);
+
+  bool get _isParent => widget.me['user']['role'] == 'Parent';
+
+  Future<void> _save() async {
+    final saved = await run(context, () => api.put('/auth/profile', {
+          'fullName': _name.text,
+          'phoneNumber': _phone.text,
+          if (_isParent) 'homeAddress': _address.text,
+          if (_isParent) 'homeLatitude': requireLocation('Home location', _home).latitude,
+          if (_isParent) 'homeLongitude': _home!.longitude,
+        }));
+    if (saved != null && mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          field(_name, 'Full name'),
+          field(_phone, 'Phone number', keyboard: TextInputType.phone),
+          if (_isParent) ...[
+            field(_address, 'Home address'),
+            locationField(context, 'Home location', _home, (p) => setState(() => _home = p)),
+          ],
+          const SizedBox(height: 12),
+          BusyButton(onPressed: _save, label: 'Save'),
+        ],
+      );
+}
+
+/// Emails a 6-digit code to the signed-in user and confirms it.
+class VerifyEmailScreen extends StatefulWidget {
+  const VerifyEmailScreen({super.key});
+
+  @override
+  State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+}
+
+class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
+  final _code = TextEditingController();
+  bool _sent = false;
+
+  Future<void> _send() async {
+    final result = await run(context, () => api.post('/auth/verify-email/send'));
+    if (result == null || !mounted) return;
+    setState(() => _sent = true);
+    showMessage(context, result['message']);
+  }
+
+  Future<void> _verify() async {
+    if (await run(context, () => api.post('/auth/verify-email', {'code': _code.text})) == null || !mounted) return;
+    showMessage(context, 'Email verified');
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tr('Verify your email'))),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Align(alignment: Alignment.centerLeft, child: iconBadge(Icons.mark_email_read_outlined, radius: 28)),
+            const SizedBox(height: 16),
+            Text(
+              tr(_sent ? 'Enter the 6-digit code we emailed you. It expires in 10 minutes.' : 'We will email a 6-digit code to the address on your account.'),
+              style: const TextStyle(color: muted, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            if (_sent) field(_code, '6-digit code', keyboard: TextInputType.number),
+            const SizedBox(height: 12),
+            BusyButton(onPressed: _sent ? _verify : _send, label: _sent ? 'Verify' : 'Send code'),
           ],
         ),
       );

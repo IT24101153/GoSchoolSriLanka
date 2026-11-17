@@ -6,6 +6,7 @@ import 'widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await api.loadToken();
+  await loadLanguage();
   runApp(const GoSchoolApp());
 }
 
@@ -13,10 +14,10 @@ class GoSchoolApp extends StatelessWidget {
   const GoSchoolApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'GoSchool',
-        theme: appTheme,
-        home: const StartScreen(),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: language,
+        // The key rebuilds every screen, so text already on screen switches language too.
+        builder: (context, code, _) => MaterialApp(key: ValueKey(code), title: 'GoSchool', theme: appTheme, home: const StartScreen()),
       );
 }
 

@@ -28,6 +28,8 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted),
             pendingRequests = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Pending),
             subscription = sub is null ? null : Dto.Subscription(sub),
+            rating = Dto.Rating(await db.Reviews.Where(r => r.DriverId == DriverId).Select(r => r.Rating).ToListAsync()),
+            tripRouteId = u.Vehicle?.TripRouteId,
         });
     }
 
@@ -40,6 +42,95 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
         u.BankAccountNumber = req.BankAccountNumber;
         await db.SaveChangesAsync();
         return Ok(new { u.BankName, u.BankBranch, u.BankAccountNumber });
+    }
+
+    [HttpPut("vehicle")]
+    public async Task<IActionResult> UpdateVehicle(VehicleRequest req)
+    {
+        var vehicle = await db.Vehicles.FirstAsync(v => v.DriverId == DriverId);
+        var accepted = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted);
+        if (req.Capacity < accepted) return Conflict(new { message = $"{accepted} seats are already taken; capacity cannot go below that" });
+        vehicle.RegistrationNumber = req.RegistrationNumber.Trim();
+        vehicle.Capacity = req.Capacity;
+        await db.SaveChangesAsync();
+        return Ok(Dto.Vehicle(vehicle));
+    }
+
+    // --- Live trip ---
+    // shortcut: the van's position is whatever the driver's phone last posted while the app is open; add background location and a history table when route replay matters
+
+    [HttpGet("trip")]
+    public async Task<IActionResult> Trip()
+    {
+        var routeId = await db.Vehicles.Where(v => v.DriverId == DriverId).Select(v => v.TripRouteId).FirstAsync();
+        if (routeId is null) return Ok(new { routeId, students = Array.Empty<object>() });
+
+        var today = BillingPeriod.TodayStartUtc();
+        var students = await db.Applications
+            .Where(a => a.RouteId == routeId && a.Status == ApplicationStatus.Accepted)
+            .OrderBy(a => a.Stop.Sequence).ThenBy(a => a.Student.Name)
+            .Select(a => new
+            {
+                applicationId = a.Id,
+                student = a.Student.Name,
+                parentPhone = a.Student.Parent.PhoneNumber,
+                stop = new { a.Stop.Sequence, a.Stop.School, a.Stop.PickupAddress },
+                lastEvent = db.TripEvents.Where(e => e.ApplicationId == a.Id && e.At >= today)
+                    .OrderByDescending(e => e.At).Select(e => (TripEventType?)e.Type).FirstOrDefault(),
+            })
+            .ToListAsync();
+        return Ok(new { routeId, students });
+    }
+
+    [HttpPost("trip/start")]
+    public async Task<IActionResult> StartTrip(StartTripRequest req)
+    {
+        var route = await OwnedRoute(req.RouteId);
+        if (route is null) return NotFound();
+        var vehicle = await db.Vehicles.FirstAsync(v => v.DriverId == DriverId);
+        vehicle.TripRouteId = route.Id;
+        vehicle.Latitude = vehicle.Longitude = null;
+        vehicle.LocationAt = null;
+        var riders = await db.Applications.Where(a => a.RouteId == route.Id && a.Status == ApplicationStatus.Accepted)
+            .Select(a => new { a.Student.ParentId, a.Student.Name }).ToListAsync();
+        foreach (var r in riders) db.Notify(r.ParentId, $"The van for {r.Name} has started route {route.Name}. You can track it live.");
+        await db.SaveChangesAsync();
+        return Ok(new { routeId = route.Id });
+    }
+
+    [HttpPost("trip/location")]
+    public async Task<IActionResult> ReportLocation(LocationRequest req)
+    {
+        var vehicle = await db.Vehicles.FirstAsync(v => v.DriverId == DriverId);
+        if (vehicle.TripRouteId is null) return Conflict(new { message = "No trip in progress" });
+        vehicle.Latitude = req.Latitude;
+        vehicle.Longitude = req.Longitude;
+        vehicle.LocationAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPost("trip/stop")]
+    public async Task<IActionResult> StopTrip()
+    {
+        var vehicle = await db.Vehicles.FirstAsync(v => v.DriverId == DriverId);
+        vehicle.TripRouteId = null;
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPost("trip/mark")]
+    public async Task<IActionResult> Mark(MarkRequest req)
+    {
+        var a = await db.Applications.Include(x => x.Student)
+            .FirstOrDefaultAsync(x => x.Id == req.ApplicationId && x.Route.DriverId == DriverId && x.Status == ApplicationStatus.Accepted);
+        if (a is null) return NotFound();
+        var e = new TripEvent { ApplicationId = a.Id, Type = req.Type };
+        db.TripEvents.Add(e);
+        var what = req.Type == TripEventType.PickedUp ? "was picked up" : "was dropped off";
+        db.Notify(a.Student.ParentId, $"{a.Student.Name} {what} at {BillingPeriod.LocalTime(e.At)}.");
+        await db.SaveChangesAsync();
+        return Ok(new { e.Id, e.Type, e.At });
     }
 
     // --- Routes & stops ---
@@ -279,6 +370,14 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
     private static (int, int) Period(int? year, int? month) =>
         year is not null && month is not null ? (year.Value, month.Value) : BillingPeriod.Current();
 }
+
+public record VehicleRequest([MinLength(1)] string RegistrationNumber, [Range(1, 100)] int Capacity);
+
+public record StartTripRequest(int RouteId);
+
+public record LocationRequest([Range(-90, 90)] double Latitude, [Range(-180, 180)] double Longitude);
+
+public record MarkRequest(int ApplicationId, TripEventType Type);
 
 public record BankDetailsRequest(string BankName, string BankBranch, string BankAccountNumber);
 

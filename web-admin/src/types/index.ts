@@ -77,4 +77,5 @@ export interface DriverDetail extends DriverRow {
   routes: Route[];
   subscriptions: Subscription[];
   acceptedSeats: number;
+  reviews: { id: number; rating: number; comment: string | null; createdAt: string; parent: string }[];
 }

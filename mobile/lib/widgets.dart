@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'i18n.dart';
 import 'theme.dart';
 
+export 'i18n.dart';
 export 'theme.dart';
 
 final api = Api.instance;
-
-const coordinateKeyboard = TextInputType.numberWithOptions(decimal: true, signed: true);
 
 String ym(Object year, Object month) => '$year-${month.toString().padLeft(2, '0')}';
 String hhmm(String time) => time.length >= 5 ? time.substring(0, 5) : time;
@@ -20,7 +20,7 @@ num parseNum(String label, String text) {
 }
 
 void showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(message))));
 }
 
 /// Runs [action]; on failure shows the error as a snackbar and returns null.
@@ -39,8 +39,8 @@ Future<bool> confirm(BuildContext context, String message) async =>
       builder: (context) => AlertDialog(
         content: Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('OK'))),
         ],
       ),
     ) ??
@@ -50,7 +50,7 @@ Widget field(TextEditingController controller, String label, {TextInputType? key
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: obscure
           ? _PasswordField(controller: controller, label: label)
-          : TextField(controller: controller, keyboardType: keyboard, decoration: InputDecoration(labelText: label)),
+          : TextField(controller: controller, keyboardType: keyboard, decoration: InputDecoration(labelText: tr(label))),
     );
 
 class _PasswordField extends StatefulWidget {
@@ -70,10 +70,10 @@ class _PasswordFieldState extends State<_PasswordField> {
         controller: widget.controller,
         obscureText: _hidden,
         decoration: InputDecoration(
-          labelText: widget.label,
+          labelText: tr(widget.label),
           suffixIcon: IconButton(
             icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-            tooltip: _hidden ? 'Show password' : 'Hide password',
+            tooltip: tr(_hidden ? 'Show password' : 'Hide password'),
             onPressed: () => setState(() => _hidden = !_hidden),
           ),
         ),
@@ -105,13 +105,13 @@ class _BusyButtonState extends State<BusyButton> {
   @override
   Widget build(BuildContext context) => FilledButton(
         onPressed: _busy ? null : _run,
-        child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(widget.label),
+        child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr(widget.label)),
       );
 }
 
 Widget sectionTitle(String text) => Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 8),
-      child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      child: Text(tr(text), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
     );
 
 /// Status label. Positive states are light blue, negative ones black, the rest outlined.
@@ -122,7 +122,7 @@ Widget pill(String status) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(999), border: Border.all(color: good || bad ? fill : line)),
-    child: Text(status, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: good ? navy : (bad ? Colors.white : ink))),
+    child: Text(tr(status), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: good ? navy : (bad ? Colors.white : ink))),
   );
 }
 
@@ -156,6 +156,8 @@ Widget iconBadge(IconData icon, {double radius = 20, bool solid = false}) => Cir
     );
 
 /// Avatar, name and contact line at the top of a profile tab.
+Widget stars(num? average, int count) => chip(Icons.star_rounded, average == null ? tr('No ratings yet') : '$average ($count)');
+
 Widget profileHeader(Map user) => Row(
       children: [
         avatar(user['fullName'], radius: 30),
@@ -180,7 +182,7 @@ Widget emptyState(IconData icon, String text) => Center(
           children: [
             iconBadge(icon, radius: 36),
             const SizedBox(height: 16),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(color: muted)),
+            Text(tr(text), textAlign: TextAlign.center, style: const TextStyle(color: muted)),
           ],
         ),
       ),
@@ -196,7 +198,7 @@ Widget statCard(IconData icon, String label, String value) => Card(
             Icon(icon, color: navy),
             const SizedBox(height: 12),
             Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.4)),
-            Text(label, style: const TextStyle(fontSize: 13, color: muted)),
+            Text(tr(label), style: const TextStyle(fontSize: 13, color: muted)),
           ],
         ),
       ),
@@ -228,7 +230,7 @@ Widget periodPicker(DateTime period, void Function(int months) shift) => Row(
 
 Widget notificationsButton(BuildContext context) => IconButton(
       icon: const Icon(Icons.notifications_none_rounded),
-      tooltip: 'Notifications',
+      tooltip: tr('Notifications'),
       onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
     );
 
@@ -249,14 +251,14 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final (title, _, _, body) = widget.pages[_tab];
     return Scaffold(
-      appBar: AppBar(title: Text(title), actions: [notificationsButton(context), const SizedBox(width: 8)]),
+      appBar: AppBar(title: Text(tr(title)), actions: [notificationsButton(context), const SizedBox(width: 8)]),
       body: body,
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: line))),
         child: NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: [for (final (_, icon, label, _) in widget.pages) NavigationDestination(icon: Icon(icon), label: label)],
+          destinations: [for (final (_, icon, label, _) in widget.pages) NavigationDestination(icon: Icon(icon), label: tr(label))],
         ),
       ),
     );
@@ -290,7 +292,7 @@ class _LoaderState<T> extends State<Loader<T>> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   emptyState(Icons.cloud_off_rounded, '${snapshot.error}'),
-                  OutlinedButton(onPressed: _reload, child: const Text('Retry')),
+                  OutlinedButton(onPressed: _reload, child: Text(tr('Retry'))),
                 ],
               ),
             );
@@ -312,7 +314,7 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Notifications')),
+        appBar: AppBar(title: Text(tr('Notifications'))),
         body: Loader<dynamic>(
           load: () => api.get('/notifications'),
           builder: (context, data, reload) {

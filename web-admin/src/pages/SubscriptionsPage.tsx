@@ -3,6 +3,7 @@ import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { Subscription, User } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 const now = new Date();
 
@@ -16,6 +17,8 @@ export function SubscriptionsPage() {
     e.preventDefault();
     act(() => apiClient.post("/admin/subscriptions/generate", { year, month, amount }), reload);
   }
+
+  const table = useTable(data, "subscriptions");
 
   return (
     <section>
@@ -33,6 +36,7 @@ export function SubscriptionsPage() {
         <button type="submit">Bill all active drivers for this month</button>
       </form>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -45,7 +49,7 @@ export function SubscriptionsPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map(({ subscription: s, driver }) => (
+          {table.rows.map(({ subscription: s, driver }) => (
             <tr key={s.id}>
               <td>{driver.fullName}</td>
               <td>

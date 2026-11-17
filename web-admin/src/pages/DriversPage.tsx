@@ -4,12 +4,15 @@ import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { AccountStatus, DriverRow } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 export function DriversPage() {
   const [status, setStatus] = useState<AccountStatus | "">("Pending");
   const { data, error, reload } = useFetch<DriverRow[]>(`/admin/drivers${status ? `?status=${status}` : ""}`);
 
   const post = (path: string) => act(() => apiClient.post(path), reload);
+
+  const table = useTable(data, "drivers");
 
   return (
     <section>
@@ -25,6 +28,7 @@ export function DriversPage() {
         </select>
       </label>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -40,7 +44,7 @@ export function DriversPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map((d) => (
+          {table.rows.map((d) => (
             <tr key={d.id}>
               <td>
                 <Link to={`/drivers/${d.id}`}>{d.fullName}</Link>

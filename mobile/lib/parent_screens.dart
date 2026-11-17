@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'auth_screens.dart';
+import 'map_screens.dart';
 import 'widgets.dart';
 
 class ParentHome extends StatelessWidget {
@@ -74,8 +75,7 @@ class _StudentFormState extends State<StudentForm> {
   late final _name = TextEditingController(text: widget.student?['name'] ?? '');
   late final _school = TextEditingController(text: widget.student?['school'] ?? '');
   late final _address = TextEditingController(text: widget.student?['schoolAddress'] ?? '');
-  late final _latitude = TextEditingController(text: widget.student?['schoolLatitude']?.toString() ?? '');
-  late final _longitude = TextEditingController(text: widget.student?['schoolLongitude']?.toString() ?? '');
+  late LatLng? _schoolAt = latLngOf(widget.student?['schoolLatitude'], widget.student?['schoolLongitude']);
   late final _primary = TextEditingController(text: widget.student?['primaryContactNumber'] ?? '');
   late final _emergency = TextEditingController(text: widget.student?['emergencyContactNumber'] ?? '');
 
@@ -84,8 +84,8 @@ class _StudentFormState extends State<StudentForm> {
           'name': _name.text,
           'school': _school.text,
           'schoolAddress': _address.text,
-          'schoolLatitude': parseNum('School latitude', _latitude.text),
-          'schoolLongitude': parseNum('School longitude', _longitude.text),
+          'schoolLatitude': requireLocation('School location', _schoolAt).latitude,
+          'schoolLongitude': _schoolAt!.longitude,
           'primaryContactNumber': _primary.text,
           'emergencyContactNumber': _emergency.text,
         };
@@ -98,15 +98,14 @@ class _StudentFormState extends State<StudentForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.student == null ? 'Add child' : 'Edit child')),
+        appBar: AppBar(title: Text(tr(widget.student == null ? 'Add child' : 'Edit child'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             field(_name, 'Child\'s name'),
             field(_school, 'School'),
             field(_address, 'School address'),
-            field(_latitude, 'School latitude', keyboard: coordinateKeyboard),
-            field(_longitude, 'School longitude', keyboard: coordinateKeyboard),
+            locationField(context, 'School location', _schoolAt, (p) => setState(() => _schoolAt = p)),
             field(_primary, 'Primary contact number', keyboard: TextInputType.phone),
             field(_emergency, 'Emergency contact number', keyboard: TextInputType.phone),
             const SizedBox(height: 8),
@@ -137,6 +136,28 @@ class _FindTabState extends State<_FindTab> {
     if (sent == true && context.mounted) showMessage(context, 'Seat request sent. The driver will accept or decline it.');
   }
 
+  void _showReviews(BuildContext context, Map driver) => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => Loader<dynamic>(
+          load: () => api.get('/parent/drivers/${driver['id']}/reviews'),
+          builder: (context, data, reload) {
+            final reviews = data as List;
+            if (reviews.isEmpty) return emptyState(Icons.star_rounded, 'No ratings yet');
+            return ListView(
+              children: [
+                for (final r in reviews)
+                  ListTile(
+                    leading: chip(Icons.star_rounded, '${r['rating']}'),
+                    title: Text(r['comment'] ?? tr('No comment')),
+                    subtitle: Text(r['parent']),
+                  ),
+              ],
+            );
+          },
+        ),
+      );
+
   Widget _card(BuildContext context, Map c) {
     final stops = c['route']['stops'] as List;
     final photos = c['vehicle']['photoUrls'] as List;
@@ -159,6 +180,11 @@ class _FindTabState extends State<_FindTab> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _showReviews(context, c['driver']),
+                  child: stars(c['rating']['average'], c['rating']['count']),
+                ),
                 chip(Icons.near_me_rounded, '${c['distanceKm']} km from home'),
                 chip(Icons.event_seat_rounded, '${c['seatsAvailable']} seats free'),
               ],
@@ -172,7 +198,7 @@ class _FindTabState extends State<_FindTab> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: SizedBox(
               width: double.infinity,
-              child: FilledButton(onPressed: c['seatsAvailable'] > 0 ? () => _apply(context, c) : null, child: const Text('Apply for seat')),
+              child: FilledButton(onPressed: c['seatsAvailable'] > 0 ? () => _apply(context, c) : null, child: Text(tr('Apply for seat'))),
             ),
           ),
         ],
@@ -242,7 +268,7 @@ class _ApplyDialogState extends State<_ApplyDialog> {
           load: () => api.get('/parent/students'),
           builder: (context, data, reload) {
             final students = data as List;
-            if (students.isEmpty) return const Text('Add a child first.');
+            if (students.isEmpty) return Text(tr('Add a child first.'));
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -269,7 +295,7 @@ class _ApplyDialogState extends State<_ApplyDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
         BusyButton(onPressed: _submit, label: 'Apply'),
       ],
     );
@@ -321,10 +347,36 @@ class _ApplicationsTab extends StatelessWidget {
                         ),
                       if (a['status'] == 'Accepted')
                         Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrackingScreen(application: a))),
+                                  icon: Icon(Icons.navigation_rounded, color: a['tripActive'] == true ? navy : muted),
+                                  label: Text(tr(a['tripActive'] == true ? 'Track live' : 'Track van')),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final rated = await showDialog<bool>(context: context, builder: (_) => _RateDialog(application: a));
+                                    if (rated == true) reload();
+                                  },
+                                  icon: const Icon(Icons.star_rounded, color: navy),
+                                  label: Text(a['myRating'] == null ? tr('Rate driver') : '${tr('Your rating')}: ${a['myRating']}'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (a['status'] == 'Accepted')
+                        Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                           child: SizedBox(
                             width: double.infinity,
-                            child: FilledButton(onPressed: () => _pay(context, a), child: const Text('Pay this month')),
+                            child: FilledButton(onPressed: () => _pay(context, a), child: Text(tr('Pay this month'))),
                           ),
                         ),
                     ],
@@ -384,9 +436,9 @@ class _PaymentDialogState extends State<_PaymentDialog> {
             const SizedBox(height: 8),
             SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'Bank', label: Text('Bank transfer')),
-                ButtonSegment(value: 'Cash', label: Text('Paid cash')),
+              segments: [
+                ButtonSegment(value: 'Bank', label: Text(tr('Bank transfer'))),
+                ButtonSegment(value: 'Cash', label: Text(tr('Paid cash'))),
               ],
               selected: {_method},
               onSelectionChanged: (s) => setState(() => _method = s.first),
@@ -396,12 +448,12 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               OutlinedButton.icon(
                 onPressed: _uploading ? null : _pickSlip,
                 icon: _uploading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.upload_file),
-                label: Text(_slipUrl == null ? 'Upload transfer slip' : 'Slip uploaded'),
+                label: Text(tr(_slipUrl == null ? 'Upload transfer slip' : 'Slip uploaded')),
               ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
           BusyButton(onPressed: _submit, label: 'Submit'),
         ],
       );
@@ -446,9 +498,62 @@ class _ProfileTab extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             profileHeader(me['user']),
+            sectionTitle('Home'),
+            ListTile(
+              tileColor: cloud,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              leading: const Icon(Icons.home_outlined),
+              title: Text(me['home']['homeAddress'] ?? '-'),
+              subtitle: Text(tr('Van search measures distance from here.')),
+            ),
             const SizedBox(height: 24),
-            ...accountActions(context),
+            ...accountActions(context, me['user'], reload),
           ],
         ),
+      );
+}
+
+class _RateDialog extends StatefulWidget {
+  const _RateDialog({required this.application});
+  final Map application;
+
+  @override
+  State<_RateDialog> createState() => _RateDialogState();
+}
+
+class _RateDialogState extends State<_RateDialog> {
+  late int _rating = widget.application['myRating'] ?? 0;
+  final _comment = TextEditingController();
+
+  Future<void> _submit() async {
+    if (_rating == 0) return showMessage(context, 'Tap a star to choose a rating');
+    final body = {'driverId': widget.application['driver']['id'], 'rating': _rating, 'comment': _comment.text};
+    if (await run(context, () => api.post('/parent/reviews', body)) != null && mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('${tr('Rate')} ${widget.application['driver']['fullName']}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var star = 1; star <= 5; star++)
+                  IconButton(
+                    icon: Icon(star <= _rating ? Icons.star_rounded : Icons.star_outline_rounded, color: navy, size: 32),
+                    tooltip: '$star',
+                    onPressed: () => setState(() => _rating = star),
+                  ),
+              ],
+            ),
+            field(_comment, 'Comment (optional)'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+          BusyButton(onPressed: _submit, label: 'Submit'),
+        ],
       );
 }

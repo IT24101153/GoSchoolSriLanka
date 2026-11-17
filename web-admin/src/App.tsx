@@ -1,4 +1,5 @@
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { AccountPage } from "./pages/AccountPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DriverDetailPage } from "./pages/DriverDetailPage";
 import { DriversPage } from "./pages/DriversPage";
@@ -36,6 +37,7 @@ function Layout() {
           <NavLink to="/routes">Routes</NavLink>
           <NavLink to="/payments">Payments</NavLink>
           <NavLink to="/users">Access</NavLink>
+          <NavLink to="/account">Account</NavLink>
         </nav>
         <button className="ghost" onClick={logout}>
           Log out
@@ -52,6 +54,7 @@ function Layout() {
           <Route path="/routes" element={<RoutesPage />} />
           <Route path="/payments" element={<PaymentsPage />} />
           <Route path="/users" element={<UsersPage />} />
+          <Route path="/account" element={<AccountPage />} />
         </Routes>
       </main>
     </div>

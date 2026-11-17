@@ -14,6 +14,9 @@ public class GoSchoolDbContext(DbContextOptions<GoSchoolDbContext> options) : Db
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<DriverSubscription> DriverSubscriptions => Set<DriverSubscription>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<TripEvent> TripEvents => Set<TripEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,9 +24,26 @@ public class GoSchoolDbContext(DbContextOptions<GoSchoolDbContext> options) : Db
             .HasIndex(u => u.Email)
             .IsUnique();
 
-        modelBuilder.Entity<User>()
-            .HasIndex(u => u.ApiToken)
+        modelBuilder.Entity<Session>()
+            .HasIndex(s => s.Token)
             .IsUnique();
+
+        modelBuilder.Entity<Session>()
+            .HasOne(s => s.User)
+            .WithMany(u => u.Sessions)
+            .HasForeignKey(s => s.UserId);
+
+        modelBuilder.Entity<Review>()
+            .HasIndex(r => new { r.DriverId, r.ParentId })
+            .IsUnique();
+
+        modelBuilder.Entity<Review>().HasOne(r => r.Driver).WithMany().HasForeignKey(r => r.DriverId);
+        modelBuilder.Entity<Review>().HasOne(r => r.Parent).WithMany().HasForeignKey(r => r.ParentId);
+
+        modelBuilder.Entity<TripEvent>()
+            .HasOne(e => e.Application)
+            .WithMany()
+            .HasForeignKey(e => e.ApplicationId);
 
         modelBuilder.Entity<Vehicle>()
             .HasOne(v => v.Driver)

@@ -19,13 +19,10 @@ public class TokenAuthHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var header = Request.Headers.Authorization.ToString();
-        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
+        var token = Request.BearerToken();
+        if (token is null) return AuthenticateResult.NoResult();
 
-        var token = header["Bearer ".Length..].Trim();
-        if (token.Length == 0) return AuthenticateResult.NoResult();
-
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ApiToken == token);
+        var user = await db.Sessions.AsNoTracking().Where(s => s.Token == token).Select(s => s.User).FirstOrDefaultAsync();
         if (user is null) return AuthenticateResult.Fail("Invalid token");
         if (user.Status is AccountStatus.Suspended or AccountStatus.Rejected) return AuthenticateResult.Fail("Account disabled");
 

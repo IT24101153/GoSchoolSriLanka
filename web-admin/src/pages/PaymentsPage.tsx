@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useFetch } from "../api/useFetch";
 import type { Payment } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 interface PaymentRow {
   payment: Payment;
@@ -18,6 +19,8 @@ export function PaymentsPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const { data, error } = useFetch<PaymentRow[]>(`/admin/payments?year=${year}&month=${month}`);
 
+  const table = useTable(data, "payments");
+
   return (
     <section>
       <h1>Parent → Driver Payments</h1>
@@ -28,6 +31,7 @@ export function PaymentsPage() {
         Month <input id="month" type="number" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))} />
       </label>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -43,7 +47,7 @@ export function PaymentsPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map(({ payment: p, student, parent, driver, route }) => (
+          {table.rows.map(({ payment: p, student, parent, driver, route }) => (
             <tr key={p.id}>
               <td>{student}</td>
               <td>{parent}</td>

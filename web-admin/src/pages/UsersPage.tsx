@@ -3,10 +3,13 @@ import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { User, UserRole } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 export function UsersPage() {
   const [role, setRole] = useState<UserRole | "">("");
   const { data, error, reload } = useFetch<User[]>(`/admin/users${role ? `?role=${role}` : ""}`);
+
+  const table = useTable(data, "users");
 
   return (
     <section>
@@ -20,6 +23,7 @@ export function UsersPage() {
         </select>
       </label>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -32,7 +36,7 @@ export function UsersPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map((u) => (
+          {table.rows.map((u) => (
             <tr key={u.id}>
               <td>{u.fullName}</td>
               <td>{u.role}</td>

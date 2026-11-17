@@ -15,6 +15,15 @@ public static class BillingPeriod
         return (now.Year, now.Month);
     }
 
+    /// Midnight today in Colombo, as UTC: the cut-off for "today's" pickups and drop-offs.
+    public static DateTime TodayStartUtc()
+    {
+        var now = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Colombo);
+        return TimeZoneInfo.ConvertTimeToUtc(now.Date, Colombo);
+    }
+
+    public static string LocalTime(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, Colombo).ToString("HH:mm");
+
     public static string SubscriptionStatus(DriverSubscription s)
     {
         if (s.Status == PaymentStatus.Completed) return "Completed";
@@ -47,15 +56,29 @@ public static class Extensions
     public static int UserId(this ClaimsPrincipal principal) =>
         int.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+    public static string? BearerToken(this HttpRequest request)
+    {
+        var header = request.Headers.Authorization.ToString();
+        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var token = header["Bearer ".Length..].Trim();
+        return token.Length == 0 ? null : token;
+    }
+
     public static void Notify(this GoSchoolDbContext db, int userId, string message) =>
         db.Notifications.Add(new Notification { UserId = userId, Message = message });
 }
 
 public static class Dto
 {
-    public static object User(User u) => new { u.Id, u.Role, u.FullName, u.Email, u.PhoneNumber, u.Status };
+    public static object User(User u) => new { u.Id, u.Role, u.FullName, u.Email, u.PhoneNumber, u.Status, u.EmailVerified };
 
     public static object Vehicle(Vehicle v) => new { v.Id, v.RegistrationNumber, v.Capacity, v.PhotoUrls, v.ApprovalStatus };
+
+    public static object Rating(IEnumerable<int> ratings)
+    {
+        var all = ratings.ToList();
+        return new { average = all.Count == 0 ? (double?)null : Math.Round(all.Average(), 1), count = all.Count };
+    }
 
     public static object Stop(RouteStop s) => new { s.Id, s.Sequence, s.School, s.PickupAddress, s.Latitude, s.Longitude, s.ArrivalTime };
 

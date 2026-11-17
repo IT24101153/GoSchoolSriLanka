@@ -190,6 +190,39 @@ namespace GoSchool.Api.Data.Migrations
                     b.ToTable("Payments");
                 });
 
+            modelBuilder.Entity("GoSchool.Api.Models.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DriverId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ParentId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("DriverId", "ParentId")
+                        .IsUnique();
+
+                    b.ToTable("Reviews");
+                });
+
             modelBuilder.Entity("GoSchool.Api.Models.RouteStop", b =>
                 {
                     b.Property<int>("Id")
@@ -226,6 +259,34 @@ namespace GoSchool.Api.Data.Migrations
                     b.HasIndex("RouteId");
 
                     b.ToTable("RouteStops");
+                });
+
+            modelBuilder.Entity("GoSchool.Api.Models.Session", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Sessions");
                 });
 
             modelBuilder.Entity("GoSchool.Api.Models.Student", b =>
@@ -272,7 +333,7 @@ namespace GoSchool.Api.Data.Migrations
                     b.ToTable("Students");
                 });
 
-            modelBuilder.Entity("GoSchool.Api.Models.User", b =>
+            modelBuilder.Entity("GoSchool.Api.Models.TripEvent", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -280,8 +341,29 @@ namespace GoSchool.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("ApiToken")
-                        .HasColumnType("text");
+                    b.Property<int>("ApplicationId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId");
+
+                    b.ToTable("TripEvents");
+                });
+
+            modelBuilder.Entity("GoSchool.Api.Models.User", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<string>("BankAccountNumber")
                         .HasColumnType("text");
@@ -298,6 +380,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("EmailVerified")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -337,9 +422,6 @@ namespace GoSchool.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ApiToken")
-                        .IsUnique();
-
                     b.HasIndex("Email")
                         .IsUnique();
 
@@ -363,6 +445,15 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<int>("DriverId")
                         .HasColumnType("integer");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime?>("LocationAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
                     b.PrimitiveCollection<List<string>>("PhotoUrls")
                         .IsRequired()
                         .HasColumnType("text[]");
@@ -370,6 +461,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<string>("RegistrationNumber")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int?>("TripRouteId")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -450,6 +544,25 @@ namespace GoSchool.Api.Data.Migrations
                     b.Navigation("Application");
                 });
 
+            modelBuilder.Entity("GoSchool.Api.Models.Review", b =>
+                {
+                    b.HasOne("GoSchool.Api.Models.User", "Driver")
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GoSchool.Api.Models.User", "Parent")
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Driver");
+
+                    b.Navigation("Parent");
+                });
+
             modelBuilder.Entity("GoSchool.Api.Models.RouteStop", b =>
                 {
                     b.HasOne("GoSchool.Api.Models.DriverRoute", "Route")
@@ -461,6 +574,17 @@ namespace GoSchool.Api.Data.Migrations
                     b.Navigation("Route");
                 });
 
+            modelBuilder.Entity("GoSchool.Api.Models.Session", b =>
+                {
+                    b.HasOne("GoSchool.Api.Models.User", "User")
+                        .WithMany("Sessions")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("GoSchool.Api.Models.Student", b =>
                 {
                     b.HasOne("GoSchool.Api.Models.User", "Parent")
@@ -470,6 +594,17 @@ namespace GoSchool.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("GoSchool.Api.Models.TripEvent", b =>
+                {
+                    b.HasOne("GoSchool.Api.Models.Application", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Application");
                 });
 
             modelBuilder.Entity("GoSchool.Api.Models.Vehicle", b =>
@@ -503,6 +638,8 @@ namespace GoSchool.Api.Data.Migrations
             modelBuilder.Entity("GoSchool.Api.Models.User", b =>
                 {
                     b.Navigation("Routes");
+
+                    b.Navigation("Sessions");
 
                     b.Navigation("Students");
 

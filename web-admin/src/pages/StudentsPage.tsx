@@ -1,6 +1,7 @@
 import { useFetch } from "../api/useFetch";
 import type { User } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 interface StudentRow {
   id: number;
@@ -15,10 +16,13 @@ interface StudentRow {
 
 export function StudentsPage() {
   const { data, error } = useFetch<StudentRow[]>("/admin/students");
+  const table = useTable(data, "students");
+
   return (
     <section>
       <h1>Students</h1>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -31,7 +35,7 @@ export function StudentsPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map((s) => (
+          {table.rows.map((s) => (
             <tr key={s.id}>
               <td>{s.name}</td>
               <td>

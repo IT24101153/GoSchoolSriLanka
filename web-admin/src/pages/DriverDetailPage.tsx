@@ -77,6 +77,34 @@ export function DriverDetailPage() {
         </div>
       ))}
 
+      <h2>
+        Ratings
+        {d.reviews.length > 0 && ` — ${(d.reviews.reduce((sum, r) => sum + r.rating, 0) / d.reviews.length).toFixed(1)} of 5 from ${d.reviews.length}`}
+      </h2>
+      {d.reviews.length === 0 && <p>No ratings yet.</p>}
+      {d.reviews.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Parent</th>
+              <th>Rating</th>
+              <th>Comment</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.reviews.map((r) => (
+              <tr key={r.id}>
+                <td>{r.parent}</td>
+                <td>{r.rating} / 5</td>
+                <td>{r.comment ?? "—"}</td>
+                <td>{new Date(r.createdAt).toLocaleDateString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
       <h2>Subscriptions</h2>
       <table>
         <thead>

@@ -48,6 +48,8 @@ public static class DemoData
             Role = UserRole.Driver, Status = AccountStatus.Pending, FullName = "Pending Driver", Email = "pending@goschool.lk", PhoneNumber = "0774444444",
             Vehicle = new Vehicle { RegistrationNumber = "WP-5678", Capacity = 8 },
         });
+        if (!await db.Reviews.AnyAsync(r => r.Driver.Email == driver.Email))
+            db.Reviews.Add(new Review { Driver = driver, Parent = parent, Rating = 5, Comment = "Always on time and careful with the children." });
         await db.SaveChangesAsync();
 
         // Everything below is created once; after that the data is yours to change.

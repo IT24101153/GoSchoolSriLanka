@@ -222,6 +222,28 @@ tbody tr:hover {
   background: #f7faff;
 }
 
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.table-tools input {
+  flex: 1;
+  min-width: 180px;
+  max-width: 320px;
+}
+.table-tools button:last-child {
+  margin-left: auto;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* Status badges */
 .badge {
   display: inline-block;

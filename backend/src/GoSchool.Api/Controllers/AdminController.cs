@@ -68,6 +68,8 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             routes = u.Routes.Select(Dto.Route),
             subscriptions = u.Subscriptions.OrderByDescending(s => s.BillingYear).ThenByDescending(s => s.BillingMonth).Select(Dto.Subscription),
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == id && a.Status == ApplicationStatus.Accepted),
+            reviews = await db.Reviews.Where(r => r.DriverId == id).OrderByDescending(r => r.CreatedAt)
+                .Select(r => new { r.Id, r.Rating, r.Comment, r.CreatedAt, parent = r.Parent.FullName }).ToListAsync(),
         });
     }
 
@@ -113,7 +115,7 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             return Conflict(new { message = $"Use the approval workflow for a {u.Status} driver" });
 
         u.Status = status;
-        if (status == AccountStatus.Suspended) u.ApiToken = null;
+        if (status == AccountStatus.Suspended) db.Sessions.RemoveRange(db.Sessions.Where(s => s.UserId == u.Id));
         await db.SaveChangesAsync();
         return Ok(Dto.User(u));
     }

@@ -1,13 +1,17 @@
 import { useFetch } from "../api/useFetch";
 import type { User, Vehicle } from "../types";
 import { Badge } from "../Badge";
+import { useTable } from "../useTable";
 
 export function VehiclesPage() {
   const { data, error } = useFetch<(Vehicle & { driver: User })[]>("/admin/vehicles");
+  const table = useTable(data, "vehicles");
+
   return (
     <section>
       <h1>Vehicles</h1>
       {error && <p role="alert">{error}</p>}
+      {table.controls}
       <table>
         <thead>
           <tr>
@@ -20,7 +24,7 @@ export function VehiclesPage() {
           </tr>
         </thead>
         <tbody>
-          {data?.map((v) => (
+          {table.rows.map((v) => (
             <tr key={v.id}>
               <td>{v.registrationNumber}</td>
               <td>{v.capacity}</td>

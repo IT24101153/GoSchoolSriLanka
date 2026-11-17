@@ -17,31 +17,52 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
     private static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(10);
     private const int MaxResetAttempts = 5;
 
+    /// Stores a fresh 6-digit code on the user and emails it. Returns false when one was sent under a minute ago.
+    private async Task<bool> SendCode(User user, string subject, string purpose)
+    {
+        // At most one code a minute per account, so the endpoints cannot be used to flood an inbox.
+        if (user.ResetCodeExpiresAt > DateTime.UtcNow + ResetCodeLifetime - TimeSpan.FromMinutes(1)) return false;
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        user.ResetCodeHash = hasher.HashPassword(user, code);
+        user.ResetCodeExpiresAt = DateTime.UtcNow + ResetCodeLifetime;
+        user.ResetCodeAttempts = 0;
+        await db.SaveChangesAsync();
+        try
+        {
+            await email.SendAsync(user.Email, subject,
+                $"Your GoSchool code to {purpose} is {code}. It expires in 10 minutes.\n\nIf you did not ask for this, you can ignore this email.");
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Could not email a code to user {UserId}", user.Id);
+        }
+        return true;
+    }
+
+    /// True when [code] is the user's live code; the code is single-use and locks after too many wrong guesses.
+    private async Task<bool> RedeemCode(User? user, string code)
+    {
+        if (user?.ResetCodeHash is null || user.ResetCodeExpiresAt <= DateTime.UtcNow || user.ResetCodeAttempts >= MaxResetAttempts) return false;
+        if (hasher.VerifyHashedPassword(user, user.ResetCodeHash, code.Trim()) == PasswordVerificationResult.Failed)
+        {
+            user.ResetCodeAttempts++;
+            await db.SaveChangesAsync();
+            return false;
+        }
+        user.ResetCodeHash = null;
+        user.ResetCodeExpiresAt = null;
+        return true;
+    }
+
+    private IActionResult BadCode() => BadRequest(new { message = "Invalid or expired code. Request a new one." });
+
     // Always answers the same way, so the endpoint cannot be used to find out which emails are registered.
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest req)
     {
         var address = Normalize(req.Email);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == address);
-        // At most one code a minute per account, so the endpoint cannot be used to flood an inbox.
-        var sentRecently = user?.ResetCodeExpiresAt > DateTime.UtcNow + ResetCodeLifetime - TimeSpan.FromMinutes(1);
-        if (user is not null && !sentRecently)
-        {
-            var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-            user.ResetCodeHash = hasher.HashPassword(user, code);
-            user.ResetCodeExpiresAt = DateTime.UtcNow + ResetCodeLifetime;
-            user.ResetCodeAttempts = 0;
-            await db.SaveChangesAsync();
-            try
-            {
-                await email.SendAsync(user.Email, "Your GoSchool password reset code",
-                    $"Your GoSchool password reset code is {code}. It expires in 10 minutes.\n\nIf you did not ask for this, you can ignore this email.");
-            }
-            catch (Exception e)
-            {
-                logger.LogError(e, "Could not send reset code to user {UserId}", user.Id);
-            }
-        }
+        if (user is not null) await SendCode(user, "Your GoSchool password reset code", "reset your password");
         return Ok(new { message = "If that email is registered, a reset code has been sent." });
     }
 
@@ -50,21 +71,11 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
     {
         var address = Normalize(req.Email);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == address);
-        var usable = user?.ResetCodeHash is not null && user.ResetCodeExpiresAt > DateTime.UtcNow && user.ResetCodeAttempts < MaxResetAttempts;
-        if (!usable || hasher.VerifyHashedPassword(user!, user!.ResetCodeHash!, req.Code.Trim()) == PasswordVerificationResult.Failed)
-        {
-            if (usable)
-            {
-                user!.ResetCodeAttempts++;
-                await db.SaveChangesAsync();
-            }
-            return BadRequest(new { message = "Invalid or expired code. Request a new one." });
-        }
+        if (!await RedeemCode(user, req.Code)) return BadCode();
 
-        user.PasswordHash = hasher.HashPassword(user, req.NewPassword);
-        user.ResetCodeHash = null;
-        user.ResetCodeExpiresAt = null;
-        user.ApiToken = null; // sign out every device that was using the old password
+        user!.PasswordHash = hasher.HashPassword(user, req.NewPassword);
+        user.EmailVerified = true; // the code proves the inbox is theirs
+        db.Sessions.RemoveRange(db.Sessions.Where(s => s.UserId == user.Id)); // sign out every device that was using the old password
         await db.SaveChangesAsync();
         return Ok(new { message = "Password updated. Log in with your new password." });
     }
@@ -77,8 +88,52 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
         if (hasher.VerifyHashedPassword(user, user.PasswordHash, req.CurrentPassword) == PasswordVerificationResult.Failed)
             return BadRequest(new { message = "Current password is incorrect" });
         user.PasswordHash = hasher.HashPassword(user, req.NewPassword);
+        var current = Request.BearerToken();
+        db.Sessions.RemoveRange(db.Sessions.Where(s => s.UserId == user.Id && s.Token != current)); // other devices must log in again
         await db.SaveChangesAsync();
         return Ok(new { message = "Password changed" });
+    }
+
+    [Authorize]
+    [HttpPost("verify-email/send")]
+    public async Task<IActionResult> SendVerification()
+    {
+        var user = await db.Users.FirstAsync(u => u.Id == User.UserId());
+        if (user.EmailVerified) return Conflict(new { message = "Email is already verified" });
+        if (!await SendCode(user, "Verify your GoSchool email", "verify your email"))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "A code was just sent. Wait a minute before asking for another." });
+        return Ok(new { message = $"We sent a 6-digit code to {user.Email}." });
+    }
+
+    [Authorize]
+    [HttpPost("verify-email")]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailRequest req)
+    {
+        var user = await db.Users.FirstAsync(u => u.Id == User.UserId());
+        if (!await RedeemCode(user, req.Code)) return BadCode();
+        user.EmailVerified = true;
+        await db.SaveChangesAsync();
+        return Ok(Dto.User(user));
+    }
+
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateProfile(ProfileRequest req)
+    {
+        var user = await db.Users.FirstAsync(u => u.Id == User.UserId());
+        // Van search measures distance from the parent's home, so a parent can never be left without one.
+        if (user.Role == UserRole.Parent && (string.IsNullOrWhiteSpace(req.HomeAddress) || req.HomeLatitude is null || req.HomeLongitude is null))
+            return BadRequest(new { message = "Home address and location are required" });
+        user.FullName = req.FullName.Trim();
+        user.PhoneNumber = req.PhoneNumber.Trim();
+        if (user.Role == UserRole.Parent)
+        {
+            user.HomeAddress = req.HomeAddress;
+            user.HomeLatitude = req.HomeLatitude;
+            user.HomeLongitude = req.HomeLongitude;
+        }
+        await db.SaveChangesAsync();
+        return Ok(Dto.User(user));
     }
 
     [HttpPost("register/driver")]
@@ -97,7 +152,6 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
             BankName = req.BankName,
             BankBranch = req.BankBranch,
             BankAccountNumber = req.BankAccountNumber,
-            ApiToken = Tokens.New(),
             Vehicle = new Vehicle
             {
                 RegistrationNumber = req.RegistrationNumber,
@@ -107,8 +161,7 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
         };
         user.PasswordHash = hasher.HashPassword(user, req.Password);
         db.Users.Add(user);
-        await db.SaveChangesAsync();
-        return Ok(Session(user));
+        return Ok(await StartSession(user));
     }
 
     [HttpPost("register/parent")]
@@ -126,12 +179,10 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
             HomeAddress = req.HomeAddress,
             HomeLatitude = req.HomeLatitude,
             HomeLongitude = req.HomeLongitude,
-            ApiToken = Tokens.New(),
         };
         user.PasswordHash = hasher.HashPassword(user, req.Password);
         db.Users.Add(user);
-        await db.SaveChangesAsync();
-        return Ok(Session(user));
+        return Ok(await StartSession(user));
     }
 
     [HttpPost("login")]
@@ -144,9 +195,7 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
         if (user.Status is AccountStatus.Suspended or AccountStatus.Rejected)
             return StatusCode(StatusCodes.Status403Forbidden, new { message = $"Account is {user.Status}" });
 
-        user.ApiToken = Tokens.New();
-        await db.SaveChangesAsync();
-        return Ok(Session(user));
+        return Ok(await StartSession(user));
     }
 
     [Authorize]
@@ -154,16 +203,20 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
     public async Task<IActionResult> Me()
     {
         var user = await db.Users.Include(u => u.Vehicle).FirstAsync(u => u.Id == User.UserId());
-        return Ok(new { user = Dto.User(user), vehicle = user.Vehicle is null ? null : Dto.Vehicle(user.Vehicle) });
+        return Ok(new
+        {
+            user = Dto.User(user),
+            vehicle = user.Vehicle is null ? null : Dto.Vehicle(user.Vehicle),
+            home = new { user.HomeAddress, user.HomeLatitude, user.HomeLongitude },
+        });
     }
 
     [Authorize]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        var user = await db.Users.FirstAsync(u => u.Id == User.UserId());
-        user.ApiToken = null;
-        await db.SaveChangesAsync();
+        var token = Request.BearerToken();
+        await db.Sessions.Where(s => s.Token == token).ExecuteDeleteAsync(); // only this device
         return NoContent();
     }
 
@@ -180,7 +233,13 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
 
     private static string Normalize(string email) => email.Trim().ToLowerInvariant();
 
-    private static object Session(User user) => new { token = user.ApiToken, user = Dto.User(user) };
+    private async Task<object> StartSession(User user)
+    {
+        var session = new Session { User = user, Token = Tokens.New() };
+        db.Sessions.Add(session);
+        await db.SaveChangesAsync();
+        return new { token = session.Token, user = Dto.User(user) };
+    }
 }
 
 public record RegisterDriverRequest(
@@ -209,6 +268,15 @@ public record LoginRequest(string Email, string Password);
 public record ForgotPasswordRequest(string Email);
 
 public record ResetPasswordRequest(string Email, string Code, [MinLength(6)] string NewPassword);
+
+public record VerifyEmailRequest(string Code);
+
+public record ProfileRequest(
+    [MinLength(1)] string FullName,
+    [MinLength(1)] string PhoneNumber,
+    string? HomeAddress,
+    [Range(-90, 90)] double? HomeLatitude,
+    [Range(-180, 180)] double? HomeLongitude);
 
 public record ChangePasswordRequest(string CurrentPassword, [MinLength(6)] string NewPassword);
 

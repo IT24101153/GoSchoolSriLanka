@@ -11,10 +11,10 @@ public class User
     public AccountStatus Status { get; set; } = AccountStatus.Active;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-    // shortcut: one token per user, so a new login signs out other devices; move to a token table when multi-device matters
-    public string? ApiToken { get; set; }
+    public bool EmailVerified { get; set; }
+    public ICollection<Session> Sessions { get; set; } = new List<Session>();
 
-    // Forgot-password OTP: stored hashed, short-lived, and locked after too many wrong guesses
+    // Emailed OTP, used for forgot-password and for verifying the email address: stored hashed, short-lived, and locked after too many wrong guesses
     public string? ResetCodeHash { get; set; }
     public DateTime? ResetCodeExpiresAt { get; set; }
     public int ResetCodeAttempts { get; set; }
