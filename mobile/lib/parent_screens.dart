@@ -6,37 +6,17 @@ import 'package:image_picker/image_picker.dart';
 import 'auth_screens.dart';
 import 'widgets.dart';
 
-class ParentHome extends StatefulWidget {
+class ParentHome extends StatelessWidget {
   const ParentHome({super.key});
 
   @override
-  State<ParentHome> createState() => _ParentHomeState();
-}
-
-class _ParentHomeState extends State<ParentHome> {
-  int _tab = 0;
-  static const _titles = ['My children', 'Find a van', 'Seat requests', 'Payments', 'Profile'];
-
-  @override
-  Widget build(BuildContext context) {
-    final tabs = [const _StudentsTab(), const _FindTab(), const _ApplicationsTab(), const _PaymentsTab(), const _ProfileTab()];
-    return Scaffold(
-      appBar: AppBar(title: Text(_titles[_tab]), actions: [notificationsButton(context)]),
-      body: tabs[_tab],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _tab,
-        type: BottomNavigationBarType.fixed,
-        onTap: (i) => setState(() => _tab = i),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.child_care), label: 'Children'),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Find'),
-          BottomNavigationBarItem(icon: Icon(Icons.event_seat), label: 'Requests'),
-          BottomNavigationBarItem(icon: Icon(Icons.payments), label: 'Payments'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const HomeShell(pages: [
+        ('My children', Icons.child_care_rounded, 'Children', _StudentsTab()),
+        ('Find a van', Icons.search_rounded, 'Find', _FindTab()),
+        ('Seat requests', Icons.event_seat_rounded, 'Requests', _ApplicationsTab()),
+        ('Payments', Icons.payments_rounded, 'Payments', _PaymentsTab()),
+        ('Profile', Icons.person_rounded, 'Profile', _ProfileTab()),
+      ]);
 }
 
 class _StudentsTab extends StatelessWidget {
@@ -54,20 +34,25 @@ class _StudentsTab extends StatelessWidget {
           return Scaffold(
             floatingActionButton: FloatingActionButton(onPressed: () => open(const StudentForm()), child: const Icon(Icons.add)),
             body: students.isEmpty
-                ? const Center(child: Text('Add your child with + to start looking for a van.'))
+                ? emptyState(Icons.child_care_rounded, 'Add your child with + to start looking for a van.')
                 : ListView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 88),
                     children: [
                       for (final s in students)
-                        ListTile(
-                          title: Text(s['name']),
-                          subtitle: Text('${s['school']} · ${s['schoolAddress']}'),
-                          onTap: () => open(StudentForm(student: s)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () async {
-                              if (!await confirm(context, 'Remove ${s['name']}?') || !context.mounted) return;
-                              if (await run(context, () => api.delete('/parent/students/${s['id']}')) != null) reload();
-                            },
+                        Card(
+                          child: ListTile(
+                            leading: avatar(s['name']),
+                            title: Text(s['name']),
+                            subtitle: Text('${s['school']} · ${s['schoolAddress']}'),
+                            onTap: () => open(StudentForm(student: s)),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: 'Remove child',
+                              onPressed: () async {
+                                if (!await confirm(context, 'Remove ${s['name']}?') || !context.mounted) return;
+                                if (await run(context, () => api.delete('/parent/students/${s['id']}')) != null) reload();
+                              },
+                            ),
                           ),
                         ),
                     ],
@@ -125,7 +110,7 @@ class _StudentFormState extends State<StudentForm> {
             field(_primary, 'Primary contact number', keyboard: TextInputType.phone),
             field(_emergency, 'Emergency contact number', keyboard: TextInputType.phone),
             const SizedBox(height: 8),
-            FilledButton(onPressed: _save, child: const Text('Save')),
+            BusyButton(onPressed: _save, label: 'Save'),
           ],
         ),
       );
@@ -162,23 +147,33 @@ class _FindTabState extends State<_FindTab> {
           if (photos.isNotEmpty)
             Image.network(photos.first, height: 140, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
           ListTile(
+            leading: avatar(c['driver']['fullName']),
             title: Text('${c['driver']['fullName']} · ${c['route']['name']}'),
-            subtitle: Text('${c['distanceKm']} km from home · ${c['seatsAvailable']} seats free\n'
-                '${money(c['route']['pricePerMonth'])}/month · ${money(c['route']['pricePerDay'])}/day\n'
+            subtitle: Text('${money(c['route']['pricePerMonth'])}/month · ${money(c['route']['pricePerDay'])}/day\n'
                 'Van ${c['vehicle']['registrationNumber']} · ${c['driver']['phoneNumber']}'),
             isThreeLine: true,
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                chip(Icons.near_me_rounded, '${c['distanceKm']} km from home'),
+                chip(Icons.event_seat_rounded, '${c['seatsAvailable']} seats free'),
+              ],
+            ),
+          ),
           ExpansionTile(
             title: Text('Stops (${stops.length})'),
-            children: [
-              for (final s in stops)
-                ListTile(dense: true, leading: Text('${s['sequence']}'), title: Text('${s['school']} · ${hhmm(s['arrivalTime'])}'), subtitle: Text(s['pickupAddress'])),
-            ],
+            children: [for (final s in stops) stopTile(s)],
           ),
-          OverflowBar(
-            children: [
-              FilledButton(onPressed: c['seatsAvailable'] > 0 ? () => _apply(context, c) : null, child: const Text('Apply for seat')),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(onPressed: c['seatsAvailable'] > 0 ? () => _apply(context, c) : null, child: const Text('Apply for seat')),
+            ),
           ),
         ],
       ),
@@ -189,13 +184,14 @@ class _FindTabState extends State<_FindTab> {
   Widget build(BuildContext context) => Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
             child: Row(
               children: [
                 Expanded(child: field(_school, 'School (optional)')),
                 const SizedBox(width: 8),
-                SizedBox(width: 90, child: field(_radius, 'Within km', keyboard: TextInputType.number)),
-                IconButton(icon: const Icon(Icons.search), onPressed: _search),
+                SizedBox(width: 96, child: field(_radius, 'Within km', keyboard: TextInputType.number)),
+                const SizedBox(width: 8),
+                IconButton.filled(icon: const Icon(Icons.search_rounded), tooltip: 'Search', onPressed: _search),
               ],
             ),
           ),
@@ -205,8 +201,8 @@ class _FindTabState extends State<_FindTab> {
               load: () => api.get('/parent/drivers$_query'),
               builder: (context, data, reload) {
                 final cards = data as List;
-                if (cards.isEmpty) return const Center(child: Text('No vans found. Try a wider radius.'));
-                return ListView(children: [for (final c in cards) _card(context, c)]);
+                if (cards.isEmpty) return emptyState(Icons.directions_bus_rounded, 'No vans found. Try a wider radius.');
+                return ListView(padding: const EdgeInsets.only(bottom: 16), children: [for (final c in cards) _card(context, c)]);
               },
             ),
           ),
@@ -250,17 +246,18 @@ class _ApplyDialogState extends State<_ApplyDialog> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButton<int>(
+                DropdownButtonFormField<int>(
                   isExpanded: true,
-                  hint: const Text('Child'),
-                  value: _studentId,
+                  decoration: const InputDecoration(labelText: 'Child'),
+                  initialValue: _studentId,
                   items: [for (final s in students) DropdownMenuItem(value: s['id'] as int, child: Text(s['name']))],
                   onChanged: (v) => setState(() => _studentId = v),
                 ),
-                DropdownButton<int>(
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
                   isExpanded: true,
-                  hint: const Text('Pickup stop'),
-                  value: _stopId,
+                  decoration: const InputDecoration(labelText: 'Pickup stop'),
+                  initialValue: _stopId,
                   items: [
                     for (final s in stops) DropdownMenuItem(value: s['id'] as int, child: Text('${s['school']} · ${hhmm(s['arrivalTime'])}')),
                   ],
@@ -273,7 +270,7 @@ class _ApplyDialogState extends State<_ApplyDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: _submit, child: const Text('Apply')),
+        BusyButton(onPressed: _submit, label: 'Apply'),
       ],
     );
   }
@@ -292,8 +289,9 @@ class _ApplicationsTab extends StatelessWidget {
         load: () => api.get('/parent/applications'),
         builder: (context, data, reload) {
           final apps = data as List;
-          if (apps.isEmpty) return const Center(child: Text('No seat requests yet. Find a van to apply.'));
+          if (apps.isEmpty) return emptyState(Icons.event_seat_rounded, 'No seat requests yet. Find a van to apply.');
           return ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               for (final a in apps)
                 Card(
@@ -301,21 +299,34 @@ class _ApplicationsTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       ListTile(
+                        leading: avatar(a['student']['name']),
                         title: Text('${a['student']['name']} · ${a['route']['name']}'),
-                        subtitle: Text('Status: ${a['status']}\n'
-                            'Pickup: ${a['stop']['school']} at ${hhmm(a['stop']['arrivalTime'])}\n'
+                        subtitle: Text('Pickup: ${a['stop']['school']} at ${hhmm(a['stop']['arrivalTime'])}\n'
                             'Driver: ${a['driver']['fullName']} · ${a['driver']['phoneNumber']}'),
                         isThreeLine: true,
+                        trailing: pill(a['status']),
                       ),
                       if (a['driver']['bank'] != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text('${money(a['route']['pricePerMonth'])}/month · Bank transfer to: '
-                              '${a['driver']['bank']['bankName'] ?? '-'} ${a['driver']['bank']['bankBranch'] ?? ''} '
-                              '${a['driver']['bank']['bankAccountNumber'] ?? ''}'),
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                          child: Text(
+                            '${money(a['route']['pricePerMonth'])}/month · Bank transfer to: '
+                            '${a['driver']['bank']['bankName'] ?? '-'} ${a['driver']['bank']['bankBranch'] ?? ''} '
+                            '${a['driver']['bank']['bankAccountNumber'] ?? ''}',
+                            style: const TextStyle(fontSize: 13, color: navy),
+                          ),
                         ),
                       if (a['status'] == 'Accepted')
-                        OverflowBar(children: [FilledButton(onPressed: () => _pay(context, a), child: const Text('Pay this month'))]),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(onPressed: () => _pay(context, a), child: const Text('Pay this month')),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -369,15 +380,10 @@ class _PaymentDialogState extends State<_PaymentDialog> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => setState(() => _period = DateTime(_period.year, _period.month - 1))),
-                Text(ym(_period.year, _period.month)),
-                IconButton(icon: const Icon(Icons.chevron_right), onPressed: () => setState(() => _period = DateTime(_period.year, _period.month + 1))),
-              ],
-            ),
+            periodPicker(_period, (m) => setState(() => _period = DateTime(_period.year, _period.month + m))),
+            const SizedBox(height: 8),
             SegmentedButton<String>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: 'Bank', label: Text('Bank transfer')),
                 ButtonSegment(value: 'Cash', label: Text('Paid cash')),
@@ -385,8 +391,9 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               selected: {_method},
               onSelectionChanged: (s) => setState(() => _method = s.first),
             ),
+            if (_method == 'Bank') const SizedBox(height: 12),
             if (_method == 'Bank')
-              TextButton.icon(
+              OutlinedButton.icon(
                 onPressed: _uploading ? null : _pickSlip,
                 icon: _uploading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.upload_file),
                 label: Text(_slipUrl == null ? 'Upload transfer slip' : 'Slip uploaded'),
@@ -395,7 +402,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: _submit, child: const Text('Submit')),
+          BusyButton(onPressed: _submit, label: 'Submit'),
         ],
       );
 }
@@ -408,16 +415,20 @@ class _PaymentsTab extends StatelessWidget {
         load: () => api.get('/parent/payments'),
         builder: (context, data, reload) {
           final rows = data as List;
-          if (rows.isEmpty) return const Center(child: Text('No payments yet'));
+          if (rows.isEmpty) return emptyState(Icons.payments_rounded, 'No payments yet');
           return ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               for (final r in rows)
-                ListTile(
-                  leading: Icon(r['payment']['status'] == 'Completed' ? Icons.check_circle : Icons.pending,
-                      color: r['payment']['status'] == 'Completed' ? Colors.green : Colors.orange),
-                  title: Text('${ym(r['payment']['billingYear'], r['payment']['billingMonth'])} · ${r['student']}'),
-                  subtitle: Text('${r['driver']} · ${r['route']}\n${money(r['payment']['amount'])} · ${r['payment']['method']} · ${r['payment']['status']}'),
-                  isThreeLine: true,
+                Card(
+                  child: ListTile(
+                    leading: iconBadge(r['payment']['status'] == 'Completed' ? Icons.check_rounded : Icons.schedule_rounded,
+                        solid: r['payment']['status'] == 'Completed'),
+                    title: Text('${ym(r['payment']['billingYear'], r['payment']['billingMonth'])} · ${r['student']}'),
+                    subtitle: Text('${r['driver']} · ${r['route']}\n${money(r['payment']['amount'])} · ${r['payment']['method']}'),
+                    isThreeLine: true,
+                    trailing: pill(r['payment']['status']),
+                  ),
                 ),
             ],
           );
@@ -434,10 +445,9 @@ class _ProfileTab extends StatelessWidget {
         builder: (context, me, reload) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(me['user']['fullName'], style: Theme.of(context).textTheme.headlineSmall),
-            Text('${me['user']['email']} · ${me['user']['phoneNumber']}'),
+            profileHeader(me['user']),
             const SizedBox(height: 24),
-            OutlinedButton(onPressed: () => logout(context), child: const Text('Log out')),
+            ...accountActions(context),
           ],
         ),
       );

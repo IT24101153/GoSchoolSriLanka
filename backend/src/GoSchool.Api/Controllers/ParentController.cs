@@ -225,8 +225,8 @@ public record StudentRequest(
     string Name,
     string School,
     string SchoolAddress,
-    [property: Range(-90, 90)] double SchoolLatitude,
-    [property: Range(-180, 180)] double SchoolLongitude,
+    [Range(-90, 90)] double SchoolLatitude,
+    [Range(-180, 180)] double SchoolLongitude,
     string PrimaryContactNumber,
     string EmergencyContactNumber);
 
@@ -234,7 +234,7 @@ public record ApplyRequest(int StudentId, int RouteId, int RouteStopId);
 
 public record ParentPaymentRequest(
     int ApplicationId,
-    [property: Range(2024, 2100)] int BillingYear,
-    [property: Range(1, 12)] int BillingMonth,
+    [Range(2024, 2100)] int BillingYear,
+    [Range(1, 12)] int BillingMonth,
     PaymentMethod Method,
     string? SlipImageUrl);

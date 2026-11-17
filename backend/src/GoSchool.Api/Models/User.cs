@@ -14,6 +14,11 @@ public class User
     // shortcut: one token per user, so a new login signs out other devices; move to a token table when multi-device matters
     public string? ApiToken { get; set; }
 
+    // Forgot-password OTP: stored hashed, short-lived, and locked after too many wrong guesses
+    public string? ResetCodeHash { get; set; }
+    public DateTime? ResetCodeExpiresAt { get; set; }
+    public int ResetCodeAttempts { get; set; }
+
     // Parent-only home location
     public string? HomeAddress { get; set; }
     public double? HomeLatitude { get; set; }

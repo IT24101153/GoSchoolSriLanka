@@ -10,6 +10,7 @@ void main() {
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
     expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
   });
 
   testWidgets('register screen switches between parent and driver fields', (tester) async {

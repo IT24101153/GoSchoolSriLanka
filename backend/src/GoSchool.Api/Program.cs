@@ -16,6 +16,8 @@ builder.Services.AddDbContext<GoSchoolDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton<GoSchool.Api.Services.EmailSender>();
+builder.Services.AddHttpClient();
 
 builder.Services.AddAuthentication(TokenAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, TokenAuthHandler>(TokenAuthHandler.SchemeName, _ => { });
@@ -54,6 +56,9 @@ using (var scope = app.Services.CreateScope())
         db.Users.Add(admin);
         await db.SaveChangesAsync();
     }
+
+    if (app.Environment.IsDevelopment())
+        await DemoData.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>());
 }
 
 if (app.Environment.IsDevelopment())

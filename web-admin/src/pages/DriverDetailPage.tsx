@@ -2,6 +2,7 @@ import { useParams } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { DriverDetail } from "../types";
+import { Badge } from "../Badge";
 
 export function DriverDetailPage() {
   const { id } = useParams();
@@ -13,27 +14,38 @@ export function DriverDetailPage() {
     <section>
       <h1>{d.fullName}</h1>
       <p>
-        {d.email} · {d.phoneNumber} · {d.status} · seats taken: {d.acceptedSeats}/{d.vehicle?.capacity ?? "?"}
+        <Badge status={d.status} /> {d.email} · {d.phoneNumber}
       </p>
 
-      <h2>Vehicle</h2>
-      {d.vehicle ? (
-        <p>
-          {d.vehicle.registrationNumber}, capacity {d.vehicle.capacity}, {d.vehicle.approvalStatus}.{" "}
-          {d.vehicle.photoUrls.map((url, i) => (
-            <a key={url} href={url} target="_blank" rel="noreferrer">
-              photo {i + 1}{" "}
-            </a>
-          ))}
-        </p>
-      ) : (
-        <p>No vehicle.</p>
-      )}
-
-      <h2>Bank details</h2>
-      <p>
-        {d.bank.bankName ?? "—"} / {d.bank.bankBranch ?? "—"} / {d.bank.bankAccountNumber ?? "—"}
-      </p>
+      <div className="cards">
+        <div className="card">
+          <small>Seats taken</small>
+          <strong>
+            {d.acceptedSeats}/{d.vehicle?.capacity ?? "?"}
+          </strong>
+        </div>
+        <div className="card wide">
+          <small>Vehicle</small>
+          {d.vehicle ? (
+            <strong>
+              {d.vehicle.registrationNumber} · capacity {d.vehicle.capacity} <Badge status={d.vehicle.approvalStatus} />{" "}
+              {d.vehicle.photoUrls.map((url, i) => (
+                <a key={url} href={url} target="_blank" rel="noreferrer">
+                  photo {i + 1}{" "}
+                </a>
+              ))}
+            </strong>
+          ) : (
+            <strong>No vehicle</strong>
+          )}
+        </div>
+        <div className="card wide">
+          <small>Bank details</small>
+          <strong>
+            {d.bank.bankName ?? "—"} / {d.bank.bankBranch ?? "—"} / {d.bank.bankAccountNumber ?? "—"}
+          </strong>
+        </div>
+      </div>
 
       <h2>Routes</h2>
       {d.routes.length === 0 && <p>No routes yet.</p>}
@@ -83,7 +95,9 @@ export function DriverDetailPage() {
                 {s.billingYear}-{String(s.billingMonth).padStart(2, "0")}
               </td>
               <td>LKR {s.amount}</td>
-              <td>{s.status}</td>
+              <td>
+                <Badge status={s.status} />
+              </td>
               <td>{s.paidAt ? new Date(s.paidAt).toLocaleString() : "—"}</td>
               <td>
                 {s.status !== "Completed" && (

@@ -15,7 +15,7 @@ class GoSchoolApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'GoSchool',
-        theme: ThemeData(colorSchemeSeed: Colors.blue),
+        theme: appTheme,
         home: const StartScreen(),
       );
 }

@@ -31,6 +31,17 @@ Future<void> logout(BuildContext context) async {
   Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
 }
 
+/// Change password and log out, shown at the bottom of both profile tabs.
+List<Widget> accountActions(BuildContext context) => [
+      OutlinedButton.icon(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
+        icon: const Icon(Icons.lock_outline_rounded),
+        label: const Text('Change password'),
+      ),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: () => logout(context), icon: const Icon(Icons.logout_rounded), label: const Text('Log out')),
+    ];
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.message});
   final String? message;
@@ -52,20 +63,58 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('GoSchool')),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (widget.message != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(widget.message!)),
-            field(_email, 'Email', keyboard: TextInputType.emailAddress),
-            field(_password, 'Password', obscure: true),
-            const SizedBox(height: 8),
-            FilledButton(onPressed: _login, child: const Text('Log in')),
-            TextButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),
-              child: const Text('Create account'),
+        body: SafeArea(
+          child: Center(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(24),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(16)),
+                    child: const Icon(Icons.directions_bus_rounded, color: Colors.white, size: 30),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text('Welcome back', style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 4),
+                const Text('Log in to GoSchool to manage school rides.', style: TextStyle(color: muted)),
+                const SizedBox(height: 28),
+                if (widget.message != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: skySoft, borderRadius: BorderRadius.circular(12)),
+                    child: Text(widget.message!, style: const TextStyle(color: navy)),
+                  ),
+                field(_email, 'Email', keyboard: TextInputType.emailAddress),
+                field(_password, 'Password', obscure: true),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(email: _email.text))),
+                    child: const Text('Forgot password?'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                BusyButton(onPressed: _login, label: 'Log in'),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('New to GoSchool?', style: TextStyle(color: muted)),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),
+                      child: const Text('Create account'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       );
 }
@@ -132,19 +181,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (picked.isNotEmpty) setState(() => _photos = picked);
   }
 
+  Widget _roleCard(String role, IconData icon, String description) {
+    final selected = _role == role;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => setState(() => _role = role),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: selected ? navy : cloud, borderRadius: BorderRadius.circular(22)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: selected ? Colors.white : navy),
+              const SizedBox(height: 12),
+              Text(role, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: selected ? Colors.white : ink)),
+              Text(description, style: TextStyle(fontSize: 12, color: selected ? line : muted)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Create account')),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'Parent', label: Text('Parent'), icon: Icon(Icons.family_restroom)),
-                ButtonSegment(value: 'Driver', label: Text('Driver'), icon: Icon(Icons.directions_bus)),
+            const Text('I am a', style: TextStyle(color: muted)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: _roleCard('Parent', Icons.family_restroom_rounded, 'Find a van for my child')),
+                const SizedBox(width: 12),
+                Expanded(child: _roleCard('Driver', Icons.directions_bus_rounded, 'Offer seats on my route')),
               ],
-              selected: {_role},
-              onSelectionChanged: (s) => setState(() => _role = s.first),
             ),
             const SizedBox(height: 12),
             field(_name, 'Full name'),
@@ -152,23 +228,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
             field(_password, 'Password (6+ characters)', obscure: true),
             field(_phone, 'Phone number', keyboard: TextInputType.phone),
             if (_role == 'Parent') ...[
+              sectionTitle('Home'),
               field(_address, 'Home address'),
               field(_latitude, 'Home latitude', keyboard: coordinateKeyboard),
               field(_longitude, 'Home longitude', keyboard: coordinateKeyboard),
             ] else ...[
+              sectionTitle('Van'),
               field(_registration, 'Vehicle registration number'),
               field(_capacity, 'Passenger capacity', keyboard: TextInputType.number),
-              TextButton.icon(
+              const SizedBox(height: 6),
+              OutlinedButton.icon(
                 onPressed: _pickPhotos,
-                icon: const Icon(Icons.add_a_photo),
+                icon: const Icon(Icons.add_a_photo_outlined),
                 label: Text(_photos.isEmpty ? 'Add van photos' : '${_photos.length} photo(s) selected'),
               ),
+              sectionTitle('Bank details'),
               field(_bankName, 'Bank name (optional)'),
               field(_bankBranch, 'Bank branch (optional)'),
               field(_bankAccount, 'Bank account number (optional)'),
             ],
             const SizedBox(height: 8),
-            FilledButton(onPressed: _submit, child: const Text('Register')),
+            BusyButton(onPressed: _submit, label: 'Register'),
           ],
         ),
       );
@@ -195,18 +275,113 @@ class PendingScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.hourglass_top, size: 64),
-              const SizedBox(height: 16),
+              iconBadge(Icons.hourglass_top_rounded, radius: 44),
+              const SizedBox(height: 20),
               const Text(
                 'Your driver account is waiting for GoSchool admin approval. '
                 'You will be able to set up routes once it is approved.',
                 textAlign: TextAlign.center,
+                style: TextStyle(color: muted, height: 1.5),
               ),
               const SizedBox(height: 24),
-              FilledButton(onPressed: () => _check(context), child: const Text('Check status')),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => _check(context), child: const Text('Check status'))),
               TextButton(onPressed: () => logout(context), child: const Text('Log out')),
             ],
           ),
+        ),
+      );
+}
+
+/// Two steps on one screen: ask for a code by email, then enter the code with a new password.
+class ForgotPasswordScreen extends StatefulWidget {
+  const ForgotPasswordScreen({super.key, this.email = ''});
+  final String email;
+
+  @override
+  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  late final _email = TextEditingController(text: widget.email);
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  bool _sent = false;
+
+  Future<void> _send() async {
+    final result = await run(context, () => api.post('/auth/forgot-password', {'email': _email.text}));
+    if (result == null || !mounted) return;
+    setState(() => _sent = true);
+    showMessage(context, result['message']);
+  }
+
+  Future<void> _reset() async {
+    final body = {'email': _email.text, 'code': _code.text, 'newPassword': _password.text};
+    final result = await run(context, () => api.post('/auth/reset-password', body));
+    if (result == null || !mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => LoginScreen(message: result['message'])), (_) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Reset password')),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Align(alignment: Alignment.centerLeft, child: iconBadge(Icons.lock_reset_rounded, radius: 28)),
+            const SizedBox(height: 16),
+            Text(
+              _sent
+                  ? 'Enter the 6-digit code we emailed to ${_email.text.trim()} and choose a new password. The code expires in 10 minutes.'
+                  : 'Enter your account email and we will send you a 6-digit code to reset your password.',
+              style: const TextStyle(color: muted, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            if (!_sent) ...[
+              field(_email, 'Email', keyboard: TextInputType.emailAddress),
+              const SizedBox(height: 12),
+              BusyButton(onPressed: _send, label: 'Send code'),
+            ] else ...[
+              field(_code, '6-digit code', keyboard: TextInputType.number),
+              field(_password, 'New password (6+ characters)', obscure: true),
+              const SizedBox(height: 12),
+              BusyButton(onPressed: _reset, label: 'Reset password'),
+              const SizedBox(height: 4),
+              TextButton(onPressed: () => setState(() => _sent = false), child: const Text('Use a different email or resend')),
+            ],
+          ],
+        ),
+      );
+}
+
+class ChangePasswordScreen extends StatefulWidget {
+  const ChangePasswordScreen({super.key});
+
+  @override
+  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+
+  Future<void> _save() async {
+    final body = {'currentPassword': _current.text, 'newPassword': _next.text};
+    if (await run(context, () => api.post('/auth/change-password', body)) == null || !mounted) return;
+    showMessage(context, 'Password changed');
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Change password')),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            field(_current, 'Current password', obscure: true),
+            field(_next, 'New password (6+ characters)', obscure: true),
+            const SizedBox(height: 12),
+            BusyButton(onPressed: _save, label: 'Change password'),
+          ],
         ),
       );
 }

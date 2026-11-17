@@ -284,23 +284,23 @@ public record BankDetailsRequest(string BankName, string BankBranch, string Bank
 
 public record RouteRequest(
     string Name,
-    [property: Range(0, 1_000_000)] decimal PricePerDay,
-    [property: Range(0, 1_000_000)] decimal PricePerMonth);
+    [Range(0, 1_000_000)] decimal PricePerDay,
+    [Range(0, 1_000_000)] decimal PricePerMonth);
 
 public record StopRequest(
     int Sequence,
     string School,
     string PickupAddress,
-    [property: Range(-90, 90)] double Latitude,
-    [property: Range(-180, 180)] double Longitude,
+    [Range(-90, 90)] double Latitude,
+    [Range(-180, 180)] double Longitude,
     TimeOnly ArrivalTime);
 
 public record ManualPaymentRequest(
     int ApplicationId,
-    [property: Range(2024, 2100)] int BillingYear,
-    [property: Range(1, 12)] int BillingMonth,
-    [property: Range(0, 1_000_000)] decimal? Amount);
+    [Range(2024, 2100)] int BillingYear,
+    [Range(1, 12)] int BillingMonth,
+    [Range(0, 1_000_000)] decimal? Amount);
 
 public record ReminderRequest(
-    [property: Range(2024, 2100)] int? BillingYear,
-    [property: Range(1, 12)] int? BillingMonth);
+    [Range(2024, 2100)] int? BillingYear,
+    [Range(1, 12)] int? BillingMonth);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useFetch } from "../api/useFetch";
 import type { Payment } from "../types";
+import { Badge } from "../Badge";
 
 interface PaymentRow {
   payment: Payment;
@@ -50,7 +51,9 @@ export function PaymentsPage() {
               <td>{route}</td>
               <td>LKR {p.amount}</td>
               <td>{p.method}</td>
-              <td>{p.status}</td>
+              <td>
+                <Badge status={p.status} />
+              </td>
               <td>
                 {p.slipImageUrl ? (
                   <a href={p.slipImageUrl} target="_blank" rel="noreferrer">

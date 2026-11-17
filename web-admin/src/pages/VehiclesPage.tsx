@@ -1,5 +1,6 @@
 import { useFetch } from "../api/useFetch";
 import type { User, Vehicle } from "../types";
+import { Badge } from "../Badge";
 
 export function VehiclesPage() {
   const { data, error } = useFetch<(Vehicle & { driver: User })[]>("/admin/vehicles");
@@ -24,8 +25,12 @@ export function VehiclesPage() {
               <td>{v.registrationNumber}</td>
               <td>{v.capacity}</td>
               <td>{v.driver.fullName}</td>
-              <td>{v.driver.status}</td>
-              <td>{v.approvalStatus}</td>
+              <td>
+                <Badge status={v.driver.status} />
+              </td>
+              <td>
+                <Badge status={v.approvalStatus} />
+              </td>
               <td>
                 {v.photoUrls.map((url, i) => (
                   <a key={url} href={url} target="_blank" rel="noreferrer">

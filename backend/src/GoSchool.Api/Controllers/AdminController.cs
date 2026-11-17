@@ -228,6 +228,6 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
 }
 
 public record GenerateSubscriptionsRequest(
-    [property: Range(2024, 2100)] int Year,
-    [property: Range(1, 12)] int Month,
-    [property: Range(0, 1_000_000)] decimal Amount);
+    [Range(2024, 2100)] int Year,
+    [Range(1, 12)] int Month,
+    [Range(0, 1_000_000)] decimal Amount);

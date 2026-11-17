@@ -1,5 +1,6 @@
 import { useFetch } from "../api/useFetch";
 import type { Route, User } from "../types";
+import { Badge } from "../Badge";
 
 export function RoutesPage() {
   const { data, error } = useFetch<{ driver: User; route: Route }[]>("/admin/routes");
@@ -10,7 +11,7 @@ export function RoutesPage() {
       {data?.map(({ driver, route }) => (
         <div key={route.id}>
           <h2>
-            {route.name} — {driver.fullName} ({driver.status})
+            {route.name} — {driver.fullName} <Badge status={driver.status} />
           </h2>
           <p>
             LKR {route.pricePerDay}/day · LKR {route.pricePerMonth}/month

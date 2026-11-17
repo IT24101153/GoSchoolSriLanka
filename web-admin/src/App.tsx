@@ -20,18 +20,27 @@ function Layout() {
   }
 
   return (
-    <>
-      <nav>
-        <NavLink to="/">Dashboard</NavLink>
-        <NavLink to="/drivers">Drivers</NavLink>
-        <NavLink to="/subscriptions">Subscriptions</NavLink>
-        <NavLink to="/vehicles">Vehicles</NavLink>
-        <NavLink to="/students">Students</NavLink>
-        <NavLink to="/routes">Routes</NavLink>
-        <NavLink to="/payments">Payments</NavLink>
-        <NavLink to="/users">Access</NavLink>
-        <button onClick={logout}>Log out</button>
-      </nav>
+    <div className="shell">
+      <aside>
+        <div className="brand">
+          <span>GoSchool</span>
+        </div>
+        <nav>
+          <NavLink to="/" end>
+            Dashboard
+          </NavLink>
+          <NavLink to="/drivers">Drivers</NavLink>
+          <NavLink to="/subscriptions">Subscriptions</NavLink>
+          <NavLink to="/vehicles">Vehicles</NavLink>
+          <NavLink to="/students">Students</NavLink>
+          <NavLink to="/routes">Routes</NavLink>
+          <NavLink to="/payments">Payments</NavLink>
+          <NavLink to="/users">Access</NavLink>
+        </nav>
+        <button className="ghost" onClick={logout}>
+          Log out
+        </button>
+      </aside>
       <main>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
@@ -45,7 +54,7 @@ function Layout() {
           <Route path="/users" element={<UsersPage />} />
         </Routes>
       </main>
-    </>
+    </div>
   );
 }
 

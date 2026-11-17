@@ -2,6 +2,7 @@ import { useState } from "react";
 import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { User, UserRole } from "../types";
+import { Badge } from "../Badge";
 
 export function UsersPage() {
   const [role, setRole] = useState<UserRole | "">("");
@@ -37,9 +38,11 @@ export function UsersPage() {
               <td>{u.role}</td>
               <td>{u.email}</td>
               <td>{u.phoneNumber}</td>
-              <td>{u.status}</td>
               <td>
-                {u.status === "Active" && <button onClick={() => act(() => apiClient.post(`/admin/users/${u.id}/suspend`), reload)}>Suspend</button>}
+                <Badge status={u.status} />
+              </td>
+              <td>
+                {u.status === "Active" && <button className="ghost" onClick={() => act(() => apiClient.post(`/admin/users/${u.id}/suspend`), reload)}>Suspend</button>}
                 {u.status === "Suspended" && (
                   <button onClick={() => act(() => apiClient.post(`/admin/users/${u.id}/reactivate`), reload)}>Reactivate</button>
                 )}

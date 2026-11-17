@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { Subscription, User } from "../types";
+import { Badge } from "../Badge";
 
 const now = new Date();
 
@@ -51,7 +52,9 @@ export function SubscriptionsPage() {
                 {s.billingYear}-{String(s.billingMonth).padStart(2, "0")}
               </td>
               <td>LKR {s.amount}</td>
-              <td>{s.status}</td>
+              <td>
+                <Badge status={s.status} />
+              </td>
               <td>{s.paidAt ? new Date(s.paidAt).toLocaleString() : "—"}</td>
               <td>
                 {s.status !== "Completed" && (

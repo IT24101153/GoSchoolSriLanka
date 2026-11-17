@@ -1,5 +1,6 @@
 import { useFetch } from "../api/useFetch";
 import type { User } from "../types";
+import { Badge } from "../Badge";
 
 interface StudentRow {
   id: number;
@@ -42,7 +43,7 @@ export function StudentsPage() {
               <td>
                 {s.primaryContactNumber} / {s.emergencyContactNumber}
               </td>
-              <td>{s.assignment ? `${s.assignment.driver} — ${s.assignment.route}` : "Unassigned"}</td>
+              <td>{s.assignment ? `${s.assignment.driver} — ${s.assignment.route}` : <Badge status="Unassigned" />}</td>
               <td>{s.assignment ? `${s.assignment.stop} at ${s.assignment.arrivalTime.slice(0, 5)}` : "—"}</td>
             </tr>
           ))}

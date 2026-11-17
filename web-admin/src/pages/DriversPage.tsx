@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
 import type { AccountStatus, DriverRow } from "../types";
+import { Badge } from "../Badge";
 
 export function DriversPage() {
   const [status, setStatus] = useState<AccountStatus | "">("Pending");
@@ -55,16 +56,18 @@ export function DriversPage() {
                   </a>
                 ))}
               </td>
-              <td>{d.status}</td>
+              <td>
+                <Badge status={d.status} />
+              </td>
               <td>{new Date(d.createdAt).toLocaleDateString()}</td>
               <td>
                 {d.status === "Pending" && (
                   <>
                     <button onClick={() => post(`/admin/drivers/${d.id}/approve`)}>Approve</button>
-                    <button onClick={() => post(`/admin/drivers/${d.id}/reject`)}>Reject</button>
+                    <button className="ghost" onClick={() => post(`/admin/drivers/${d.id}/reject`)}>Reject</button>
                   </>
                 )}
-                {d.status === "Active" && <button onClick={() => post(`/admin/users/${d.id}/suspend`)}>Suspend</button>}
+                {d.status === "Active" && <button className="ghost" onClick={() => post(`/admin/users/${d.id}/suspend`)}>Suspend</button>}
                 {d.status === "Suspended" && <button onClick={() => post(`/admin/users/${d.id}/reactivate`)}>Reactivate</button>}
               </td>
             </tr>

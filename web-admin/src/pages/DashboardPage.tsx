@@ -1,5 +1,15 @@
+import { Link } from "react-router-dom";
 import { useFetch } from "../api/useFetch";
 import type { DashboardSummary } from "../types";
+
+function Stat({ label, value, solid }: { label: string; value: string | number; solid?: boolean }) {
+  return (
+    <div className={solid ? "card solid" : "card"}>
+      <small>{label}</small>
+      <strong>{value}</strong>
+    </div>
+  );
+}
 
 export function DashboardPage() {
   const { data, error } = useFetch<DashboardSummary>("/admin/dashboard");
@@ -10,22 +20,27 @@ export function DashboardPage() {
   return (
     <section>
       <h1>Master Dashboard</h1>
-      <ul>
-        <li>Active drivers: {data.activeDrivers}</li>
-        <li>Pending driver approvals: {data.pendingDrivers}</li>
-        <li>Registered parents: {data.registeredParents}</li>
-        <li>Registered students: {data.registeredStudents}</li>
-        <li>Total vehicles: {data.totalVehicles}</li>
-      </ul>
+      {data.pendingDrivers > 0 && (
+        <p>
+          <Link to="/drivers">{data.pendingDrivers} driver(s) waiting for approval →</Link>
+        </p>
+      )}
+      <div className="cards">
+        <Stat label="Active drivers" value={data.activeDrivers} />
+        <Stat label="Pending driver approvals" value={data.pendingDrivers} />
+        <Stat label="Registered parents" value={data.registeredParents} />
+        <Stat label="Registered students" value={data.registeredStudents} />
+        <Stat label="Total vehicles" value={data.totalVehicles} />
+      </div>
       <h2>
         Driver subscriptions — {s.year}-{String(s.month).padStart(2, "0")}
       </h2>
-      <ul>
-        <li>Paid: {s.paid}</li>
-        <li>Pending: {s.pending}</li>
-        <li>Overdue (all months): {s.overdue}</li>
-        <li>Revenue this month: LKR {s.revenue}</li>
-      </ul>
+      <div className="cards">
+        <Stat label="Revenue this month" value={`LKR ${s.revenue}`} solid />
+        <Stat label="Paid" value={s.paid} />
+        <Stat label="Pending" value={s.pending} />
+        <Stat label="Overdue (all months)" value={s.overdue} />
+      </div>
     </section>
   );
 }

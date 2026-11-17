@@ -1,4 +1,5 @@
 """End-to-end smoke test: run the API, then `python3 -I backend/smoke.py [base_url]`."""
+import base64
 import json
 import sys
 import time
@@ -143,7 +144,8 @@ call("POST", f"/notifications/{notes[0]['id']}/read", token=P, expect=204)
 # File upload
 boundary = "----smoke"
 body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"slip.png\"\r\nContent-Type: image/png\r\n\r\n").encode()
-body += b"\x89PNG\r\n\x1a\nfake" + f"\r\n--{boundary}--\r\n".encode()
+# A real 1x1 PNG: Cloudinary rejects files that are not valid images.
+body += base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==") + f"\r\n--{boundary}--\r\n".encode()
 url = call("POST", "/uploads", raw=body, token=P, content_type=f"multipart/form-data; boundary={boundary}")["url"]
 assert url.endswith(".png")
 with urllib.request.urlopen(url) as r:
@@ -158,6 +160,16 @@ call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secr
 call("POST", f"/admin/users/{parent_id}/reactivate", token=A)
 P = call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secret123"})["token"]
 assert len(call("GET", "/parent/students", token=P)) == 2
+
+# Passwords: change needs the current one; forgot never reveals whether an email exists; reset rejects a wrong code
+call("POST", "/auth/change-password", {"currentPassword": "wrong", "newPassword": "secret456"}, token=P, expect=400)
+call("POST", "/auth/change-password", {"currentPassword": "secret123", "newPassword": "secret456"}, token=P)
+call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secret123"}, expect=401)
+P = call("POST", "/auth/login", {"email": f"parent-{RUN}@test.lk", "password": "secret456"})["token"]
+known = call("POST", "/auth/forgot-password", {"email": f"parent-{RUN}@test.lk"})
+assert known == call("POST", "/auth/forgot-password", {"email": f"nobody-{RUN}@test.lk"})
+call("POST", "/auth/reset-password", {"email": f"parent-{RUN}@test.lk", "code": "abc", "newPassword": "secret789"}, expect=400)
+call("POST", "/auth/reset-password", {"email": f"nobody-{RUN}@test.lk", "code": "000000", "newPassword": "secret789"}, expect=400)
 call("POST", "/auth/logout", token=P, expect=204)
 call("GET", "/parent/students", token=P, expect=401)
 
