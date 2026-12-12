@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compare, lastSixMonths, roundUp, searchText, toCsv } from "../src/table.ts";
-import type { Subscription } from "../src/types/index.ts";
 
 test("the CSV never lets a typed name run as an Excel formula", () => {
   const csv = toCsv([{ name: '=HYPERLINK("http://x")', driver: { phone: "+94 77" } }, { name: "Nimal", extra: null }]);
@@ -19,15 +18,14 @@ test("numbers sort as numbers, and numbers inside text too", () => {
   assert.deepEqual(["WP-10", "wp-9", "CP-1"].sort(compare), ["CP-1", "wp-9", "WP-10"]);
 });
 
-test("six months of billing, across a new year", () => {
-  const bill = (billingYear: number, billingMonth: number, status: Subscription["status"]) =>
-    ({ billingYear, billingMonth, status, amount: 1500 }) as Subscription;
+test("six months of money received, by the month it was approved, across a new year", () => {
+  const paid = (paidAt: string | null) => ({ paidAt, amount: 1500 });
   const months = lastSixMonths(
-    [bill(2026, 1, "Completed"), bill(2026, 1, "Pending"), bill(2025, 12, "Overdue"), bill(2025, 1, "Completed")],
+    [paid("2026-01-10T04:00:00Z"), paid("2026-01-20T04:00:00Z"), paid(null), paid("2025-12-15T04:00:00Z"), paid("2025-01-15T04:00:00Z")],
     new Date(2026, 0, 31),
   );
   assert.deepEqual(months.map((m) => `${m.year}-${m.month}`), ["2025-8", "2025-9", "2025-10", "2025-11", "2025-12", "2026-1"]);
-  assert.deepEqual(months.map((m) => [m.paid, m.unpaid]), [[0, 0], [0, 0], [0, 0], [0, 0], [0, 1500], [1500, 1500]]);
+  assert.deepEqual(months.map((m) => m.paid), [0, 0, 0, 0, 1500, 3000]);
 });
 
 test("the chart's axis ends on a round number", () => {

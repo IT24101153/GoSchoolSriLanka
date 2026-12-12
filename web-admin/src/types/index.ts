@@ -7,6 +7,7 @@ export interface User {
   fullName: string;
   email: string;
   phoneNumber: string;
+  whatsApp?: string; // digits ready for wa.me
   status: AccountStatus;
 }
 
@@ -37,6 +38,7 @@ export interface Route {
   name: string;
   pricePerDay: number;
   pricePerMonth: number;
+  pricingType: "Monthly" | "Daily";
   stops: Stop[];
 }
 
@@ -56,19 +58,43 @@ export interface StudentRow {
   assignment: { routeId: number; route: string; driver: string; stop: string; arrivalTime: string } | null;
 }
 
-export interface Subscription {
+/** A driver's payment to GoSchool: one covers 30 days. */
+export interface SubscriptionPayment {
   id: number;
   driverId: number;
-  billingYear: number;
-  billingMonth: number;
   amount: number;
+  method: "Cash" | "Bank";
+  status: "Pending" | "Completed";
+  slipImageUrl: string | null;
+  submittedAt: string;
   paidAt: string | null;
-  status: "Pending" | "Completed" | "Overdue";
+  coversFrom: string | null;
+  coversTo: string | null;
+  invoiceUrl: string | null;
 }
 
-export interface SubscriptionRow {
-  subscription: Subscription;
+export interface SubscriptionState {
+  status: "Active" | "NotActive" | "Suspended";
+  paidUntil: string | null;
+  daysOverdue: number | null;
+}
+
+export interface MemberRow {
   driver: User;
+  state: SubscriptionState;
+  waiting: SubscriptionPayment | null;
+}
+
+export interface Subscriptions {
+  price: number;
+  drivers: MemberRow[];
+  payments: { payment: SubscriptionPayment; driver: User }[];
+}
+
+export interface Settings {
+  subscriptionPrice: number;
+  whatsAppNumber: string | null;
+  bankDetails: string | null;
 }
 
 export interface Payment {
@@ -81,6 +107,7 @@ export interface Payment {
   status: "Pending" | "Completed";
   slipImageUrl: string | null;
   paidAt: string | null;
+  invoiceUrl: string | null;
 }
 
 export interface PaymentRow {
@@ -97,7 +124,7 @@ export interface DashboardSummary {
   registeredParents: number;
   registeredStudents: number;
   totalVehicles: number;
-  subscriptions: { year: number; month: number; paid: number; pending: number; overdue: number; revenue: number };
+  subscriptions: { active: number; notActive: number; suspended: number; waiting: number; revenue: number };
 }
 
 export interface DriverRow extends User {
@@ -108,7 +135,7 @@ export interface DriverRow extends User {
 export interface DriverDetail extends DriverRow {
   bank: { bankName: string | null; bankBranch: string | null; bankAccountNumber: string | null };
   routes: Route[];
-  subscriptions: Subscription[];
+  subscriptions: { state: SubscriptionState; payments: SubscriptionPayment[] };
   acceptedSeats: number;
   reviews: { id: number; rating: number; comment: string | null; createdAt: string; parent: string }[];
 }

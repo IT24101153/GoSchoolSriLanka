@@ -1,8 +1,8 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { clock, monthName, smallPhoto } from "../format";
+import { clock, day, monthName, plural, smallPhoto, whatsAppLink } from "../format";
 import type { useMonth } from "../hooks";
-import type { Stop } from "../types";
+import type { Stop, SubscriptionState } from "../types";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 
@@ -85,7 +85,25 @@ export function Person({ name, detail, to }: { name: string; detail?: ReactNode;
   );
 }
 
-export const Phone = ({ number }: { number: string }) => <a href={`tel:${number}`}>{number}</a>;
+export function Phone({ number, whatsApp }: { number: string; whatsApp?: string }) {
+  return (
+    <>
+      <a href={`tel:${number}`}>{number}</a>
+      {whatsApp && (
+        <a className="whatsapp" href={whatsAppLink(whatsApp)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${number}`}>
+          <Icon name="whatsapp" size={18} />
+        </a>
+      )}
+    </>
+  );
+}
+
+/** "Paid until 9 Jan 2027", "3 days overdue" or "Never paid". */
+export function PaidUntil({ state }: { state: SubscriptionState }) {
+  if (state.daysOverdue) return <span>{plural(state.daysOverdue, "day")} overdue</span>;
+  if (state.paidUntil) return <span>Paid until {day(state.paidUntil)}</span>;
+  return <span className="muted">Never paid</span>;
+}
 
 export const Plate = ({ number }: { number: string }) => <span className="plate">{number}</span>;
 
@@ -97,6 +115,8 @@ const looks: Record<string, [tone: string, icon: IconName, word: string]> = {
   Unpaid: ["wait", "wait", "Not paid"],
   Unconfirmed: ["wait", "wait", "Not confirmed"],
   Overdue: ["bad", "alert", "Overdue"],
+  NotActive: ["wait", "alert", "Not active"],
+  Waiting: ["wait", "wait", "Receipt to check"],
   Suspended: ["bad", "block", "Suspended"],
   Rejected: ["calm", "no", "Rejected"],
   NoSeat: ["calm", "seat", "No seat"],

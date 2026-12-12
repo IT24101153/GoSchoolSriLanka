@@ -14,7 +14,7 @@ const columns: Column<StudentRow>[] = [
       <>
         {s.parent.fullName}
         <small>
-          <Phone number={s.parent.phoneNumber} />
+          <Phone number={s.parent.phoneNumber} whatsApp={s.parent.whatsApp} />
         </small>
       </>
     ),

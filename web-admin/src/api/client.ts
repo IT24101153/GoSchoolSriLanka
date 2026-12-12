@@ -1,4 +1,6 @@
 const baseUrl: string = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5133/api";
+/** The server itself, for pages it serves outside the API, like invoices. */
+export const apiOrigin = baseUrl.replace(/\/api\/?$/, "");
 
 // The server explains a failure as { message }, or as { errors } with a list for each field it did not like.
 function reason(body: { message?: string; errors?: Record<string, string[]>; title?: string } | null) {

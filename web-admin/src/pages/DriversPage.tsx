@@ -2,13 +2,13 @@ import { useMemo } from "react";
 import { useFetch } from "../api/useFetch";
 import { AccountActions } from "../components/actions";
 import { DataTable, type Column } from "../components/DataTable";
-import { Badge, Page, Person, Plate, Problem, Tabs } from "../components/ui";
+import { Badge, Page, Person, Phone, Plate, Problem, Tabs } from "../components/ui";
 import { day, plural } from "../format";
 import { useParam } from "../hooks";
 import type { DriverRow } from "../types";
 
 const columns: Column<DriverRow>[] = [
-  { title: "Driver", cell: (d) => <Person name={d.fullName} detail={d.phoneNumber} to={`/drivers/${d.id}`} />, by: (d) => d.fullName },
+  { title: "Driver", cell: (d) => <Person name={d.fullName} detail={<Phone number={d.phoneNumber} whatsApp={d.whatsApp} />} to={`/drivers/${d.id}`} />, by: (d) => d.fullName },
   {
     title: "Vehicle",
     cell: (d) =>

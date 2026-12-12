@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { apiOrigin } from "../api/client";
 import { useFetch } from "../api/useFetch";
 import { DataTable, type Column } from "../components/DataTable";
 import { Badge, MonthStepper, Page, Person, Problem, Stat, Tabs } from "../components/ui";
@@ -41,6 +42,15 @@ const columns: Column<PaymentRow>[] = [
     by: ({ payment: p }) => p.status,
   },
   { title: "Paid on", cell: ({ payment: p }) => (p.paidAt ? day(p.paidAt) : <span className="muted">Not yet</span>), by: ({ payment: p }) => p.paidAt ?? "" },
+  {
+    title: "Invoice",
+    cell: ({ payment: p }) =>
+      p.invoiceUrl && (
+        <a href={apiOrigin + p.invoiceUrl} target="_blank" rel="noreferrer">
+          Invoice
+        </a>
+      ),
+  },
 ];
 
 const isPaid = (row: PaymentRow) => row.payment.status === "Completed";

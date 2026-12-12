@@ -586,7 +586,8 @@ main:has(> .notice.bad) .bones {
   }
 }
 
-input {
+input,
+textarea {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.5rem 0.875rem;
@@ -598,7 +599,8 @@ input {
   font-size: 1rem; /* smaller, and an iPhone zooms in on it */
 }
 
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
   border-color: var(--brand);
   outline-offset: -1px;
 }
@@ -757,6 +759,22 @@ search input {
 .person small {
   display: block;
   font-weight: 400;
+}
+
+a.whatsapp {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.25rem;
+  padding: 0.25rem;
+  color: var(--good);
+}
+
+.receipt {
+  display: block;
+  max-height: 50dvh;
+  max-width: 100%;
+  margin: auto;
+  border-radius: var(--round);
 }
 
 .avatar {
@@ -1036,17 +1054,8 @@ a.stat:hover {
   border-radius: 0.1875rem;
 }
 
-.legend i + i,
-.legend .unpaid {
-  margin-left: 0.5rem;
-}
-
 .chart .paid {
   background: var(--brand);
-}
-
-.chart .unpaid {
-  background: #a9c8fb;
 }
 
 .axis {
@@ -1250,6 +1259,10 @@ td.actions .button + .button {
   margin-left: 0.5rem;
 }
 
+.table-card + h2 {
+  margin: 2rem 0 0.75rem;
+}
+
 @container (width < 46rem) {
   table,
   tbody,
@@ -1296,8 +1309,13 @@ td.actions .button + .button {
 
   td.actions {
     display: flex;
-    column-gap: 0;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-top: 0.875rem;
+  }
+
+  td.actions .button + .button {
+    margin-left: 0;
   }
 
   td.actions:empty,
@@ -1356,6 +1374,8 @@ dialog::backdrop {
 .modal {
   width: min(27rem, 100% - 2rem);
   border-radius: 1.5rem;
+  white-space: normal; /* a dialog opened from a table's buttons is still inside that cell */
+  text-align: start;
 }
 
 .modal form {

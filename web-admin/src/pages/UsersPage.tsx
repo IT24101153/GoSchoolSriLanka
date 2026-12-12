@@ -14,7 +14,7 @@ const columns: Column<User>[] = [
     by: (u) => u.fullName,
   },
   { title: "Role", cell: (u) => u.role, by: (u) => u.role },
-  { title: "Phone", cell: (u) => <Phone number={u.phoneNumber} /> },
+  { title: "Phone", cell: (u) => <Phone number={u.phoneNumber} whatsApp={u.whatsApp} /> },
   { title: "Status", cell: (u) => <Badge status={u.status} />, by: (u) => u.status },
   {
     title: "Actions",

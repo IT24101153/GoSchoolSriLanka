@@ -55,7 +55,7 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
         var drivers = await query.Include(u => u.Vehicle).OrderByDescending(u => u.CreatedAt).ToListAsync();
         return Ok(drivers.Select(u => new
         {
-            u.Id, u.FullName, u.Email, u.PhoneNumber, u.Status, u.CreatedAt,
+            u.Id, u.FullName, u.Email, u.PhoneNumber, whatsApp = Dto.WhatsApp(u), u.Status, u.CreatedAt,
             vehicle = u.Vehicle is null ? null : Dto.Vehicle(u.Vehicle),
         }));
     }
@@ -71,7 +71,7 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
 
         return Ok(new
         {
-            u.Id, u.FullName, u.Email, u.PhoneNumber, u.Status, u.CreatedAt,
+            u.Id, u.FullName, u.Email, u.PhoneNumber, whatsApp = Dto.WhatsApp(u), u.Status, u.CreatedAt,
             bank = new { u.BankName, u.BankBranch, u.BankAccountNumber },
             vehicle = u.Vehicle is null ? null : Dto.Vehicle(u.Vehicle),
             routes = u.Routes.Select(Dto.Route),

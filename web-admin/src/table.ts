@@ -1,4 +1,3 @@
-import type { Subscription } from "./types";
 
 /** Every value in a row, however deep, under a key such as "driver.fullName". */
 function flatten(value: unknown, key = "", out: Record<string, string> = {}) {
@@ -33,14 +32,15 @@ export function compare(a: string | number, b: string | number) {
 }
 
 /** What drivers were billed in each of the last six months, split into what they paid and what they have not. */
-export function lastSixMonths(subscriptions: Subscription[], today = new Date()) {
+/** What drivers paid in each of the last six months, counted in the month each payment was approved. */
+export function lastSixMonths(payments: { paidAt: string | null; amount: number }[], today = new Date()) {
   return [5, 4, 3, 2, 1, 0].map((ago) => {
     const date = new Date(today.getFullYear(), today.getMonth() - ago);
-    const total = { year: date.getFullYear(), month: date.getMonth() + 1, paid: 0, unpaid: 0 };
-    for (const s of subscriptions) {
-      if (s.billingYear !== total.year || s.billingMonth !== total.month) continue;
-      if (s.status === "Completed") total.paid += s.amount;
-      else total.unpaid += s.amount;
+    const total = { year: date.getFullYear(), month: date.getMonth() + 1, paid: 0 };
+    for (const p of payments) {
+      if (!p.paidAt) continue;
+      const paid = new Date(p.paidAt);
+      if (paid.getFullYear() === total.year && paid.getMonth() + 1 === total.month) total.paid += p.amount;
     }
     return total;
   });

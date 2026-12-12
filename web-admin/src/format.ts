@@ -18,3 +18,7 @@ export const plural = (count: number, one: string, many = `${one}s`) => `${amoun
 
 /** Asks Cloudinary for a small copy of an uploaded photo, so a list of them does not download the full-size ones. */
 export const smallPhoto = (url: string) => url.replace("/image/upload/", "/image/upload/c_fill,f_auto,q_auto,w_240,h_180/");
+
+/** Opens a WhatsApp chat with the number the server prepared (digits with the country code), optionally with a message typed in. */
+export const whatsAppLink = (digits: string, text?: string) =>
+  `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;

@@ -1,9 +1,10 @@
 import { Link, useParams } from "react-router-dom";
 import { useFetch } from "../api/useFetch";
-import { AccountActions, MarkPaid } from "../components/actions";
+import { apiOrigin } from "../api/client";
+import { AccountActions } from "../components/actions";
 import { Icon } from "../components/Icon";
-import { Badge, Loading, Meter, Page, Phone, Photos, Plate, Problem, Stars, Stops } from "../components/ui";
-import { day, money, monthName, plural } from "../format";
+import { Badge, Loading, Meter, PaidUntil, Page, Phone, Photos, Plate, Problem, Stars, Stops } from "../components/ui";
+import { day, money, plural } from "../format";
 import type { DriverDetail } from "../types";
 
 export default function DriverDetailPage() {
@@ -38,7 +39,7 @@ export default function DriverDetailPage() {
           <span className="facts">
             <Badge status={d.status} />
             <span>
-              <Icon name="call" size={18} /> <Phone number={d.phoneNumber} />
+              <Icon name="call" size={18} /> <Phone number={d.phoneNumber} whatsApp={d.whatsApp} />
             </span>
             <span>
               <Icon name="mail" size={18} /> <a href={`mailto:${d.email}`}>{d.email}</a>
@@ -111,7 +112,7 @@ export default function DriverDetailPage() {
                 <div key={r.id} className="route">
                   <h3>{r.name}</h3>
                   <p className="muted">
-                    {money(r.pricePerMonth)} a month, {money(r.pricePerDay)} a day
+                    {r.pricingType === "Daily" ? `${money(r.pricePerDay)} for each day ridden` : `${money(r.pricePerMonth)} a month`}
                   </p>
                   <Stops stops={r.stops} />
                 </div>
@@ -119,25 +120,38 @@ export default function DriverDetailPage() {
             </section>
 
             <section className="card">
-              <h2>Subscriptions</h2>
-              {d.subscriptions.length === 0 && <p className="muted">Not billed yet.</p>}
+              <h2>Subscription</h2>
+              <p className="facts">
+                <Badge status={d.subscriptions.state.status} />
+                <PaidUntil state={d.subscriptions.state} />
+              </p>
+              {d.subscriptions.payments.length === 0 && <p className="muted">No payment yet.</p>}
               <ul className="list">
-                {d.subscriptions.map((s) => (
-                  <li key={s.id}>
+                {d.subscriptions.payments.map((p) => (
+                  <li key={p.id}>
                     <div>
-                      <strong>{monthName(s.billingYear, s.billingMonth)}</strong>
+                      <strong>{money(p.amount)}</strong>
                       <small>
-                        {money(s.amount)}
-                        {s.paidAt && `, paid ${day(s.paidAt)}`}
+                        {p.coversFrom && p.coversTo
+                          ? `${day(p.coversFrom)} to ${day(p.coversTo)}, ${p.method === "Cash" ? "cash" : "bank transfer"}`
+                          : `Receipt sent ${day(p.submittedAt)}`}
                       </small>
                     </div>
                     <div className="buttons">
-                      <Badge status={s.status === "Pending" ? "Unpaid" : s.status} />
-                      <MarkPaid subscription={s} driver={d.fullName} />
+                      {p.invoiceUrl ? (
+                        <a className="button quiet small" href={apiOrigin + p.invoiceUrl} target="_blank" rel="noreferrer">
+                          Invoice
+                        </a>
+                      ) : (
+                        <Badge status="Waiting" />
+                      )}
                     </div>
                   </li>
                 ))}
               </ul>
+              <Link className="button quiet" to="/subscriptions">
+                See subscriptions
+              </Link>
             </section>
           </div>
         </div>
