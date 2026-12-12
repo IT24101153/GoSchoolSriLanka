@@ -1,51 +1,27 @@
 import { useFetch } from "../api/useFetch";
-import type { User, Vehicle } from "../types";
-import { Badge } from "../Badge";
-import { useTable } from "../useTable";
+import { DataTable, type Column } from "../components/DataTable";
+import { Badge, Page, Person, Photos, Plate, Problem } from "../components/ui";
+import type { VehicleRow } from "../types";
 
-export function VehiclesPage() {
-  const { data, error } = useFetch<(Vehicle & { driver: User })[]>("/admin/vehicles");
-  const table = useTable(data, "vehicles");
+const columns: Column<VehicleRow>[] = [
+  { title: "Number plate", cell: (v) => <Plate number={v.registrationNumber} />, by: (v) => v.registrationNumber },
+  { title: "Seats", cell: (v) => v.capacity, by: (v) => v.capacity, kind: "number" },
+  {
+    title: "Driver",
+    cell: (v) => <Person name={v.driver.fullName} detail={v.driver.phoneNumber} to={`/drivers/${v.driver.id}`} />,
+    by: (v) => v.driver.fullName,
+  },
+  { title: "Driver status", cell: (v) => <Badge status={v.driver.status} />, by: (v) => v.driver.status },
+  { title: "Vehicle approval", cell: (v) => <Badge status={v.approvalStatus === "Active" ? "Approved" : v.approvalStatus} />, by: (v) => v.approvalStatus },
+  { title: "Photos", cell: (v) => <Photos urls={v.photoUrls} of={v.registrationNumber} /> },
+];
 
+export default function VehiclesPage() {
+  const { data, error, reload } = useFetch<VehicleRow[]>("/admin/vehicles");
   return (
-    <section>
-      <h1>Vehicles</h1>
-      {error && <p role="alert">{error}</p>}
-      {table.controls}
-      <table>
-        <thead>
-          <tr>
-            <th>Plate</th>
-            <th>Capacity</th>
-            <th>Driver</th>
-            <th>Driver status</th>
-            <th>Approval</th>
-            <th>Photos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((v) => (
-            <tr key={v.id}>
-              <td>{v.registrationNumber}</td>
-              <td>{v.capacity}</td>
-              <td>{v.driver.fullName}</td>
-              <td>
-                <Badge status={v.driver.status} />
-              </td>
-              <td>
-                <Badge status={v.approvalStatus} />
-              </td>
-              <td>
-                {v.photoUrls.map((url, i) => (
-                  <a key={url} href={url} target="_blank" rel="noreferrer">
-                    photo {i + 1}{" "}
-                  </a>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <Page title="Vehicles" lead="Every van that drivers have registered.">
+      <Problem error={error} retry={reload} />
+      <DataTable name="vehicles" rows={data} columns={columns} id={(v) => v.id} empty="No vehicles yet." />
+    </Page>
   );
 }

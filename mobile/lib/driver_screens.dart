@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
-
 import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'auth_screens.dart';
 import 'map_screens.dart';
@@ -10,172 +11,372 @@ class DriverHome extends StatelessWidget {
   const DriverHome({super.key});
 
   @override
-  Widget build(BuildContext context) => const HomeShell(pages: [
-        ('Home', Icons.home_rounded, 'Home', _SummaryTab()),
-        ('Routes', Icons.alt_route_rounded, 'Routes', _RoutesTab()),
-        ('Requests', Icons.inbox_rounded, 'Requests', _RequestsTab()),
-        ('Payments', Icons.payments_rounded, 'Payments', _PaymentsTab()),
-        ('Profile', Icons.person_rounded, 'Profile', _ProfileTab()),
-      ]);
+  Widget build(BuildContext context) => HomeShell(
+        tabs: [
+          HomeTab(tr('Today'), Icons.today_outlined, Icons.today_rounded, const _TodayTab()),
+          HomeTab(tr('Students'), Icons.groups_outlined, Icons.groups_rounded, const _StudentsTab()),
+          HomeTab(tr('Payments'), Icons.payments_outlined, Icons.payments_rounded, const _PaymentsTab()),
+          HomeTab(tr('Profile'), Icons.person_outline_rounded, Icons.person_rounded, const _ProfileTab()),
+        ],
+      );
 }
 
-class _SummaryTab extends StatelessWidget {
-  const _SummaryTab();
+String _studentCount(int n) => n == 1 ? tr('1 student') : tr('{n} students', {'n': n});
+
+// --- Today ---
+
+class _TodayTab extends StatelessWidget {
+  const _TodayTab();
 
   @override
-  Widget build(BuildContext context) => Loader<dynamic>(
-        load: () => api.get('/driver/me'),
-        builder: (context, me, reload) {
-          final vehicle = me['vehicle'];
-          final sub = me['subscription'];
-          final onTrip = me['tripRouteId'] != null;
-          Future<void> openTrip() async {
-            if (!onTrip) {
-              final routes = await run(context, () => api.get('/driver/routes')) as List?;
-              if (routes == null || !context.mounted) return;
-              if (routes.isEmpty) return showMessage(context, 'Add a route first.');
-              final route = await showDialog<Map>(
-                context: context,
-                builder: (context) => SimpleDialog(
-                  title: Text(tr('Which route are you driving?')),
-                  children: [for (final r in routes) SimpleDialogOption(onPressed: () => Navigator.pop(context, r as Map), child: Text(r['name']))],
-                ),
-              );
-              if (route == null || !context.mounted) return;
-              if (await run(context, () => api.post('/driver/trip/start', {'routeId': route['id']})) == null || !context.mounted) return;
-            }
-            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripScreen()));
-            reload();
-          }
-
-          return ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget build(BuildContext context) => Loader<List>(
+        load: () => Future.wait([
+          api.get('/driver/me'),
+          api.get('/driver/routes'),
+          api.get('/driver/applications?status=Accepted'),
+          api.get('/driver/payments'),
+          api.get('/driver/trip'),
+        ]),
+        builder: (context, data) {
+          final [me as Map, routes as List, riders as List, payments as Map, trip as Map] = data;
+          final current = routes.where((r) => r['id'] == me['tripRouteId']).firstOrNull;
+          final requests = me['pendingRequests'] as int;
+          final hasStops = routes.any((r) => (r['stops'] as List).isNotEmpty);
+          final hasBank = '${me['bank']['bankAccountNumber'] ?? ''}'.isNotEmpty;
+          return PageList(
             children: [
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(20)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(me['user']['fullName'], style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white)),
-                    Text(me['user']['email'], style: const TextStyle(color: line)),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        const Icon(Icons.directions_bus_rounded, color: sky, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          vehicle == null ? 'No vehicle' : '${vehicle['registrationNumber']} · ${vehicle['capacity']} seats',
-                          style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ],
+              if (current != null) _TripBanner(route: current, riders: trip['students']),
+              if (requests > 0)
+                Panel(
+                  padding: EdgeInsets.zero,
+                  onTap: () => HomeShell.go(context, 1),
+                  child: Notice(
+                    tone: Tone.wait,
+                    icon: Icons.mark_email_unread_rounded,
+                    title: requests == 1 ? tr('1 new seat request') : tr('{n} new seat requests', {'n': requests}),
+                    body: tr('Tap to answer'),
+                    action: const Icon(Icons.chevron_right_rounded),
+                  ),
                 ),
+              if (!hasStops || !hasBank) _SetupCard(route: routes.firstOrNull, hasStops: hasStops, bank: me['bank'], hasBank: hasBank),
+              SectionTitle(
+                tr('My routes'),
+                action: routes.isEmpty
+                    ? null
+                    : TextButton.icon(
+                        onPressed: () => open(context, const RouteForm()),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(tr('Add')),
+                      ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(child: statCard(Icons.event_seat_rounded, 'Seats taken', '${me['acceptedSeats']} / ${vehicle?['capacity'] ?? '?'}')),
-                    const SizedBox(width: 12),
-                    Expanded(child: statCard(Icons.inbox_rounded, 'Pending requests', '${me['pendingRequests']}')),
-                  ],
+              if (routes.isEmpty)
+                EmptyState(
+                  icon: Icons.alt_route_rounded,
+                  title: tr('No routes yet'),
+                  body: tr('Parents find you by your routes and stops.'),
+                  action: FilledButton.icon(
+                    onPressed: () => open(context, const RouteForm()),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(tr('Add route')),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Card(
-                child: ListTile(
-                  leading: iconBadge(Icons.navigation_rounded, solid: onTrip),
-                  title: Text(tr(onTrip ? 'Trip in progress' : 'Start today\'s trip')),
-                  subtitle: Text(tr(onTrip ? 'Parents can see the van. Tap to mark pickups.' : 'Share the van\'s location with parents and mark pickups.')),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: openTrip,
-                ),
-              ),
-              Card(
-                child: ListTile(
-                  leading: iconBadge(Icons.star_rounded),
-                  title: Text(tr('Parent rating')),
-                  trailing: stars(me['rating']['average'], me['rating']['count']),
-                ),
-              ),
-              Card(
-                child: ListTile(
-                  leading: iconBadge(Icons.card_membership_rounded),
-                  title: Text(tr('GoSchool subscription')),
-                  subtitle: Text(sub == null ? 'Not billed yet this month' : '${ym(sub['billingYear'], sub['billingMonth'])} · ${money(sub['amount'])}'),
-                  trailing: sub == null ? null : pill(sub['status']),
-                ),
-              ),
+              for (final r in routes)
+                _RouteCard(r, riders: riders.where((a) => a['route']['id'] == r['id']).length, canStart: current == null),
+              SectionTitle(tr('This month')),
+              _MonthSummary(me: me, payments: payments['items']),
             ],
           );
         },
       );
 }
 
-class _RoutesTab extends StatelessWidget {
-  const _RoutesTab();
+/// The trip under way, as the first thing on the screen.
+class _TripBanner extends StatelessWidget {
+  const _TripBanner({required this.route, required this.riders});
+  final Map route;
+  final List riders;
 
   @override
-  Widget build(BuildContext context) => Loader<dynamic>(
-        load: () => api.get('/driver/routes'),
-        builder: (context, data, reload) {
-          final routes = data as List;
-          Future<void> open(Widget form) async {
-            if (await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => form)) == true) reload();
-          }
+  Widget build(BuildContext context) {
+    final inVan = riders.where((r) => r['lastEvent'] == 'PickedUp').length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: brand,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(radius: 24, backgroundColor: van, child: Icon(Icons.airport_shuttle_rounded, color: ink)),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(tr('Trip in progress'), style: context.text.titleLarge!.copyWith(color: Colors.white)),
+                        Text(route['name'], style: const TextStyle(color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                tr('{n} of {total} in the van now', {'n': inVan, 'total': riders.length}),
+                style: context.text.titleMedium!.copyWith(color: Colors.white),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brand),
+                onPressed: () => open(context, const TripScreen()),
+                child: Text(tr('Continue trip')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-          return Scaffold(
-            floatingActionButton: FloatingActionButton(onPressed: () => open(const RouteForm()), child: const Icon(Icons.add)),
-            body: routes.isEmpty
-                ? emptyState(Icons.alt_route_rounded, 'No routes yet. Add one with +.')
-                : ListView(
-                    padding: const EdgeInsets.only(top: 8, bottom: 88),
+/// What a new driver still has to do before parents can find and pay them.
+class _SetupCard extends StatelessWidget {
+  const _SetupCard({required this.route, required this.hasStops, required this.bank, required this.hasBank});
+  final Map? route;
+  final bool hasStops;
+  final Map bank;
+  final bool hasBank;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget task(String label, bool done, Widget screen) => ListTile(
+          leading: Icon(done ? Icons.check_circle_rounded : Icons.radio_button_off_rounded, color: done ? Tone.good.color : fieldLine),
+          title: Text(label, style: context.text.titleMedium!.copyWith(color: done ? muted : ink)),
+          trailing: done ? null : const Icon(Icons.chevron_right_rounded, color: muted),
+          onTap: done ? null : () => open(context, screen),
+        );
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(tr('Get ready for your first students'), style: context.text.titleLarge),
+          ),
+          task(tr('Add a route'), route != null, const RouteForm()),
+          task(tr('Add pickup stops'), hasStops, route == null ? const RouteForm() : RouteScreen(id: route!['id'])),
+          task(tr('Add your bank details'), hasBank, BankScreen(bank: bank)),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteCard extends StatelessWidget {
+  const _RouteCard(this.route, {required this.riders, required this.canStart});
+  final Map route;
+  final int riders;
+  final bool canStart;
+
+  Future<void> _start(BuildContext context) async {
+    if (await run(context, () => api.post('/driver/trip/start', {'routeId': route['id']})) == null || !context.mounted) return;
+    open(context, const TripScreen());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = route['stops'] as List;
+    return Panel(
+      onTap: () => open(context, RouteScreen(id: route['id'])),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const RoundIcon(Icons.alt_route_rounded),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(route['name'], style: context.text.titleMedium),
+                    if (stops.isNotEmpty)
+                      Text(
+                        tr('Starts at {time}', {'time': hhmm(stops.first['arrivalTime'])}),
+                        style: context.text.bodyMedium!.copyWith(color: muted),
+                      ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: muted),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 18,
+            runSpacing: 6,
+            children: [
+              Fact(Icons.groups_rounded, _studentCount(riders)),
+              Fact(Icons.place_rounded, stops.length == 1 ? tr('1 stop') : tr('{n} stops', {'n': stops.length})),
+            ],
+          ),
+          if (canStart && stops.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            BusyButton(onPressed: () => _start(context), icon: Icons.play_arrow_rounded, label: tr('Start trip')),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MonthSummary extends StatelessWidget {
+  const _MonthSummary({required this.me, required this.payments});
+  final Map me;
+  final List payments;
+
+  @override
+  Widget build(BuildContext context) {
+    final capacity = me['vehicle']?['capacity'] as int? ?? 0;
+    final taken = me['acceptedSeats'] as int;
+    final (collected, due) = _collected(payments);
+    Widget meter(String label, String value, num part, num whole) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: context.text.bodyMedium!.copyWith(color: muted)),
+            Text(value, style: context.text.titleMedium),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: whole == 0 ? 0 : part / whole, minHeight: 8, borderRadius: BorderRadius.circular(4)),
+          ],
+        );
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          meter(tr('Seats taken'), tr('{n} of {total}', {'n': taken, 'total': capacity}), taken, capacity),
+          const SizedBox(height: 18),
+          meter(tr('Fees collected'), tr('{n} of {total}', {'n': money(collected), 'total': money(due)}), collected, due),
+          const Divider(height: 33),
+          Row(children: [Expanded(child: Text(tr('Rating from parents'))), Stars(me['rating'])]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Money received and money expected for one month's payment items.
+(num, num) _collected(List items) {
+  num collected = 0, due = 0;
+  for (final i in items) {
+    due += i['amountDue'] as num;
+    if (i['payment']?['status'] == 'Completed') collected += i['payment']['amount'] as num;
+  }
+  return (collected, due);
+}
+
+// --- Routes and stops ---
+
+class RouteScreen extends StatelessWidget {
+  const RouteScreen({super.key, required this.id});
+  final int id;
+
+  Future<void> _delete(BuildContext context, String name) async {
+    final sure = await confirm(context, title: tr('Delete {name}?', {'name': name}), body: tr('All its stops are deleted too.'), action: tr('Delete'), danger: true);
+    if (!sure || !context.mounted) return;
+    if (await run(context, () => api.delete('/driver/routes/$id')) != null && context.mounted) Navigator.pop(context);
+  }
+
+  Future<void> _deleteStop(BuildContext context, Map stop) async {
+    final sure = await confirm(context, title: tr('Delete this stop?'), body: stop['pickupAddress'], action: tr('Delete'), danger: true);
+    if (sure && context.mounted) await run(context, () => api.delete('/driver/stops/${stop['id']}'));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tr('Route'))),
+        body: Loader<Map>(
+          load: () async => (await api.get('/driver/routes') as List).firstWhere((r) => r['id'] == id) as Map,
+          builder: (context, route) {
+            final stops = route['stops'] as List;
+            // After the last one, whatever numbers the driver chose.
+            final next = stops.isEmpty ? 1 : (stops.last['sequence'] as int) + 1;
+            return PageList(
+              children: [
+                Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final r in routes)
-                        Card(
-                          child: ExpansionTile(
-                            leading: iconBadge(Icons.alt_route_rounded),
-                            title: Text(r['name']),
-                            subtitle: Text('${money(r['pricePerMonth'])}/month · ${money(r['pricePerDay'])}/day'),
-                            children: [
-                              for (final s in r['stops'])
-                                stopTile(
-                                  s,
-                                  onTap: () => open(StopForm(routeId: r['id'], stop: s)),
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.delete_outline),
-                                    tooltip: 'Delete stop',
-                                    onPressed: () async {
-                                      if (!await confirm(context, 'Delete this stop?') || !context.mounted) return;
-                                      if (await run(context, () => api.delete('/driver/stops/${s['id']}')) != null) reload();
-                                    },
-                                  ),
-                                ),
-                              const Divider(height: 1),
-                              OverflowBar(
-                                children: [
-                                  TextButton(onPressed: () => open(StopForm(routeId: r['id'])), child: Text(tr('Add stop'))),
-                                  TextButton(onPressed: () => open(RouteForm(route: r)), child: Text(tr('Edit route'))),
-                                  TextButton(
-                                    style: TextButton.styleFrom(foregroundColor: ink),
-                                    onPressed: () async {
-                                      if (!await confirm(context, 'Delete route ${r['name']}?') || !context.mounted) return;
-                                      if (await run(context, () => api.delete('/driver/routes/${r['id']}')) != null) reload();
-                                    },
-                                    child: Text(tr('Delete route')),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                      Text(route['name'], style: context.text.titleLarge),
+                      const SizedBox(height: 10),
+                      Text(tr('{price} a month', {'price': money(route['pricePerMonth'])})),
+                      Text(tr('{price} a day', {'price': money(route['pricePerDay'])}), style: context.text.bodyMedium!.copyWith(color: muted)),
                     ],
                   ),
-          );
-        },
+                ),
+                SectionTitle(tr('Pickup stops')),
+                Panel(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (stops.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(tr('Add the places where you pick children up.'), style: context.text.bodyMedium!.copyWith(color: muted)),
+                        ),
+                      StopList(
+                        stops: stops,
+                        trailing: (stop) => PopupMenuButton<VoidCallback>(
+                          icon: const Icon(Icons.more_vert_rounded, color: muted),
+                          tooltip: tr('Edit or delete'),
+                          onSelected: (action) => action(),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: () => open(context, StopForm(routeId: id, stop: stop, sequence: stop['sequence'])),
+                              child: Text(tr('Edit stop')),
+                            ),
+                            PopupMenuItem(value: () => _deleteStop(context, stop), child: Text(tr('Delete stop'))),
+                          ],
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => open(context, StopForm(routeId: id, sequence: next)),
+                          icon: const Icon(Icons.add_rounded),
+                          label: Text(tr('Add stop')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TileGroup(
+                  tiles: [
+                    ListTile(
+                      leading: const Icon(Icons.edit_outlined),
+                      title: Text(tr('Edit name and prices')),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: muted),
+                      onTap: () => open(context, RouteForm(route: route)),
+                    ),
+                    ListTile(
+                      iconColor: Tone.bad.color,
+                      leading: const Icon(Icons.delete_outline_rounded),
+                      title: Text(tr('Delete route'), style: context.text.titleMedium!.copyWith(color: Tone.bad.color)),
+                      onTap: () => _delete(context, route['name']),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       );
 }
 
@@ -189,41 +390,44 @@ class RouteForm extends StatefulWidget {
 
 class _RouteFormState extends State<RouteForm> {
   late final _name = TextEditingController(text: widget.route?['name'] ?? '');
-  late final _day = TextEditingController(text: widget.route?['pricePerDay']?.toString() ?? '');
-  late final _month = TextEditingController(text: widget.route?['pricePerMonth']?.toString() ?? '');
+  late final _day = TextEditingController(text: _plain(widget.route?['pricePerDay']));
+  late final _month = TextEditingController(text: _plain(widget.route?['pricePerMonth']));
+
+  /// 800.0 -> "800", so the price opens the way the driver typed it.
+  static String _plain(num? price) => price == null ? '' : (price == price.roundToDouble() ? '${price.round()}' : '$price');
 
   Future<void> _save() async {
-    Map<String, dynamic> body() => {
-          'name': _name.text,
-          'pricePerDay': parseNum('Price per day', _day.text),
-          'pricePerMonth': parseNum('Price per month', _month.text),
-        };
-    final saved = await run(
-      context,
-      () => widget.route == null ? api.post('/driver/routes', body()) : api.put('/driver/routes/${widget.route!['id']}', body()),
-    );
-    if (saved != null && mounted) Navigator.pop(context, true);
+    final route = widget.route;
+    final body = {
+      'name': _name.text.trim(),
+      'pricePerDay': parseNum(tr('Price a day (LKR)'), _day.text),
+      'pricePerMonth': parseNum(tr('Price a month (LKR)'), _month.text),
+    };
+    final saved = await run(context, () => route == null ? api.post('/driver/routes', body) : api.put('/driver/routes/${route['id']}', body));
+    if (saved == null || !mounted) return;
+    // A new route is no use without stops, so carry straight on to them.
+    route == null
+        ? Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RouteScreen(id: saved['id'])))
+        : Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr(widget.route == null ? 'New route' : 'Edit route'))),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            field(_name, 'Route name'),
-            field(_day, 'Price per day (LKR)', keyboard: TextInputType.number),
-            field(_month, 'Price per month (LKR)', keyboard: TextInputType.number),
-            const SizedBox(height: 8),
-            BusyButton(onPressed: _save, label: 'Save'),
-          ],
-        ),
+  Widget build(BuildContext context) => FormPage(
+        title: widget.route == null ? tr('Add route') : tr('Edit route'),
+        submit: tr('Save'),
+        onSubmit: _save,
+        children: [
+          field(_name, tr('Route name'), capitals: TextCapitalization.words),
+          field(_month, tr('Price a month (LKR)'), keyboard: TextInputType.number, check: isNumber),
+          field(_day, tr('Price a day (LKR)'), keyboard: TextInputType.number, check: isNumber),
+        ],
       );
 }
 
 class StopForm extends StatefulWidget {
-  const StopForm({super.key, required this.routeId, this.stop});
+  const StopForm({super.key, required this.routeId, required this.sequence, this.stop});
   final int routeId;
+  final int sequence;
   final Map? stop;
 
   @override
@@ -231,7 +435,7 @@ class StopForm extends StatefulWidget {
 }
 
 class _StopFormState extends State<StopForm> {
-  late final _sequence = TextEditingController(text: widget.stop?['sequence']?.toString() ?? '');
+  late final _sequence = TextEditingController(text: '${widget.sequence}');
   late final _school = TextEditingController(text: widget.stop?['school'] ?? '');
   late final _address = TextEditingController(text: widget.stop?['pickupAddress'] ?? '');
   late LatLng? _at = latLngOf(widget.stop?['latitude'], widget.stop?['longitude']);
@@ -246,128 +450,162 @@ class _StopFormState extends State<StopForm> {
   String get _timeText => '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}';
 
   Future<void> _save() async {
-    Map<String, dynamic> body() => {
-          'sequence': parseNum('Stop number', _sequence.text).toInt(),
-          'school': _school.text,
-          'pickupAddress': _address.text,
-          'latitude': requireLocation('Stop location', _at).latitude,
-          'longitude': _at!.longitude,
-          'arrivalTime': _timeText,
-        };
+    final body = {
+      'sequence': parseNum(tr('Stop number'), _sequence.text).toInt(),
+      'school': _school.text.trim(),
+      'pickupAddress': _address.text.trim(),
+      'latitude': _at!.latitude,
+      'longitude': _at!.longitude,
+      'arrivalTime': _timeText,
+    };
+    final stop = widget.stop;
     final saved = await run(
       context,
-      () => widget.stop == null
-          ? api.post('/driver/routes/${widget.routeId}/stops', body())
-          : api.put('/driver/stops/${widget.stop!['id']}', body()),
+      () => stop == null ? api.post('/driver/routes/${widget.routeId}/stops', body) : api.put('/driver/stops/${stop['id']}', body),
     );
-    if (saved != null && mounted) Navigator.pop(context, true);
+    if (saved != null && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _time,
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (picked != null) setState(() => _time = picked);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr(widget.stop == null ? 'New stop' : 'Edit stop'))),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            field(_sequence, 'Stop number (order on the route)', keyboard: TextInputType.number),
-            field(_school, 'School'),
-            field(_address, 'Pickup address'),
-            locationField(context, 'Stop location', _at, (p) => setState(() => _at = p)),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+  Widget build(BuildContext context) => FormPage(
+        title: widget.stop == null ? tr('Add stop') : tr('Edit stop'),
+        submit: tr('Save'),
+        onSubmit: _save,
+        children: [
+          field(_school, tr('School'), capitals: TextCapitalization.words),
+          field(_address, tr('Pickup address'), capitals: TextCapitalization.words),
+          LocationField(label: tr('Stop on the map'), value: _at, onChanged: (p) => setState(() => _at = p)),
+          Labelled(
+            tr('Time you arrive'),
+            child: Material(
+              color: Colors.white,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: fieldLine)),
               child: ListTile(
-                tileColor: cloud,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                leading: const Icon(Icons.schedule),
-                title: Text(tr('Arrival time')),
-                trailing: Text(_timeText, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: navy)),
-                onTap: () async {
-                  final picked = await showTimePicker(context: context, initialTime: _time);
-                  if (picked != null) setState(() => _time = picked);
-                },
+                leading: const Icon(Icons.schedule_rounded),
+                title: Text(_timeText, style: context.text.titleMedium),
+                trailing: const Icon(Icons.chevron_right_rounded, color: muted),
+                onTap: _pickTime,
               ),
             ),
-            const SizedBox(height: 8),
-            BusyButton(onPressed: _save, label: 'Save'),
+          ),
+          field(_sequence, tr('Stop number'), keyboard: TextInputType.number, check: isNumber),
+        ],
+      );
+}
+
+// --- Students ---
+
+class _StudentsTab extends StatefulWidget {
+  const _StudentsTab();
+
+  @override
+  State<_StudentsTab> createState() => _StudentsTabState();
+}
+
+class _StudentsTabState extends State<_StudentsTab> {
+  String? _chosen;
+
+  @override
+  Widget build(BuildContext context) => Loader<List>(
+        load: () async => await api.get('/driver/applications') as List,
+        builder: (context, apps) {
+          int count(String status) => apps.where((a) => a['status'] == status).length;
+          final status = _chosen ?? (count('Pending') > 0 ? 'Pending' : 'Accepted');
+          final shown = apps.where((a) => a['status'] == status).toList();
+          return PageList(
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (value, label) in [('Pending', tr('New requests')), ('Accepted', tr('My students')), ('Declined', tr('Declined'))])
+                    ChoiceChip(
+                      label: Text('$label (${count(value)})'),
+                      selected: value == status,
+                      onSelected: (_) => setState(() => _chosen = value),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (shown.isEmpty)
+                EmptyState(
+                  icon: Icons.groups_rounded,
+                  title: switch (status) {
+                    'Pending' => tr('No new requests'),
+                    'Accepted' => tr('No students yet'),
+                    _ => tr('No declined requests'),
+                  },
+                  body: status == 'Declined' ? null : tr('When a parent asks for a seat, you will see it here.'),
+                ),
+              for (final a in shown) _SeatCard(a),
+            ],
+          );
+        },
+      );
+}
+
+class _SeatCard extends StatelessWidget {
+  const _SeatCard(this.seat);
+  final Map seat;
+
+  Future<void> _decline(BuildContext context) async {
+    final sure = await confirm(
+      context,
+      title: tr('Decline this request?'),
+      body: tr('We will tell {parent} that you cannot take {child}.', {'parent': seat['parent']['fullName'], 'child': seat['student']['name']}),
+      action: tr('Decline'),
+      danger: true,
+    );
+    if (sure && context.mounted) await run(context, () => api.post('/driver/applications/${seat['id']}/decline'));
+  }
+
+  Future<void> _accept(BuildContext context) async {
+    if (await run(context, () => api.post('/driver/applications/${seat['id']}/accept')) != null && context.mounted) {
+      showMessage(context, tr('{child} now rides with you', {'child': seat['student']['name']}));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PersonRow(
+              name: seat['student']['name'],
+              detail: Text(seat['student']['school']),
+              trailing: CallButton(name: seat['parent']['fullName'], phone: seat['parent']['phoneNumber']),
+            ),
+            const SizedBox(height: 14),
+            Fact(Icons.schedule_rounded, tr('Pickup at {time}', {'time': hhmm(seat['stop']['arrivalTime'])})),
+            const SizedBox(height: 6),
+            Fact(Icons.place_rounded, seat['stop']['pickupAddress']),
+            const SizedBox(height: 6),
+            Fact(Icons.alt_route_rounded, seat['route']['name']),
+            const SizedBox(height: 6),
+            Fact(Icons.person_rounded, tr('Parent: {name}', {'name': seat['parent']['fullName']})),
+            if (seat['status'] == 'Pending') ...[
+              const SizedBox(height: 16),
+              ButtonPair(
+                OutlinedButton(onPressed: () => _decline(context), child: Text(tr('Decline'), textAlign: TextAlign.center)),
+                BusyButton(onPressed: () => _accept(context), icon: Icons.check_rounded, label: tr('Accept')),
+              ),
+            ],
           ],
         ),
       );
 }
 
-class _RequestsTab extends StatefulWidget {
-  const _RequestsTab();
-
-  @override
-  State<_RequestsTab> createState() => _RequestsTabState();
-}
-
-class _RequestsTabState extends State<_RequestsTab> {
-  String _status = 'Pending';
-
-  Future<void> _decide(BuildContext context, Object id, String action, VoidCallback reload) async {
-    if (await run(context, () => api.post('/driver/applications/$id/$action')) != null) reload();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: [for (final s in ['Pending', 'Accepted', 'Declined']) ButtonSegment(value: s, label: Text(s))],
-                selected: {_status},
-                onSelectionChanged: (s) => setState(() => _status = s.first),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Loader<dynamic>(
-              key: ValueKey(_status),
-              load: () => api.get('/driver/applications?status=$_status'),
-              builder: (context, data, reload) {
-                final apps = data as List;
-                if (apps.isEmpty) return emptyState(Icons.inbox_rounded, 'No $_status requests');
-                return ListView(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  children: [
-                    for (final a in apps)
-                      Card(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ListTile(
-                              leading: avatar(a['student']['name']),
-                              title: Text('${a['student']['name']} — ${a['student']['school']}'),
-                              subtitle: Text('Parent: ${a['parent']['fullName']} · ${a['parent']['phoneNumber']}\n'
-                                  'Stop: ${a['stop']['school']} at ${hhmm(a['stop']['arrivalTime'])}\n'
-                                  'Pickup: ${a['stop']['pickupAddress']}'),
-                              isThreeLine: true,
-                            ),
-                            if (a['status'] == 'Pending')
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                child: Row(
-                                  children: [
-                                    Expanded(child: OutlinedButton(onPressed: () => _decide(context, a['id'], 'decline', reload), child: Text(tr('Decline')))),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: FilledButton(onPressed: () => _decide(context, a['id'], 'accept', reload), child: Text(tr('Accept')))),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      );
-}
+// --- Payments ---
 
 class _PaymentsTab extends StatefulWidget {
   const _PaymentsTab();
@@ -377,54 +615,79 @@ class _PaymentsTab extends StatefulWidget {
 }
 
 class _PaymentsTabState extends State<_PaymentsTab> {
-  DateTime _period = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
-  void _shift(int months) => setState(() => _period = DateTime(_period.year, _period.month + months));
+  Map<String, int> get _period => {'billingYear': _month.year, 'billingMonth': _month.month};
 
   Future<void> _remind() async {
-    final result = await run(context, () => api.post('/driver/reminders', {'billingYear': _period.year, 'billingMonth': _period.month}));
-    if (result != null && mounted) showMessage(context, 'Reminders sent: ${result['sent']}');
+    final result = await run(context, () => api.post('/driver/reminders', _period));
+    if (result != null && mounted) showMessage(context, tr('Reminders sent: {n}', {'n': result['sent']}));
   }
 
-  Widget _tile(BuildContext context, dynamic item, VoidCallback reload) {
-    final p = item['payment'];
-    final Widget trailing;
-    if (p == null) {
-      trailing = TextButton(
-        onPressed: () async {
-          final body = {'applicationId': item['applicationId'], 'billingYear': _period.year, 'billingMonth': _period.month};
-          if (await run(context, () => api.post('/driver/payments', body)) != null) reload();
-        },
-        child: Text(tr('Log cash')),
-      );
-    } else if (p['status'] == 'Pending') {
-      trailing = FilledButton(
-        onPressed: () async {
-          if (await run(context, () => api.post('/driver/payments/${p['id']}/confirm')) != null) reload();
-        },
-        child: Text(tr('Confirm')),
-      );
-    } else {
-      trailing = pill('Completed');
-    }
-    return Card(
+  Future<void> _cash(Map item) async {
+    final sure = await confirm(
+      context,
+      title: tr('Did you get {amount}?', {'amount': money(item['amountDue'])}),
+      body: tr('This marks {child} as paid in cash for {month}.', {'child': item['student'], 'month': monthName(context, _month.year, _month.month)}),
+      action: tr('Yes, I got it'),
+    );
+    if (sure && mounted) await run(context, () => api.post('/driver/payments', {'applicationId': item['applicationId'], ..._period}));
+  }
+
+  Widget _card(BuildContext context, Map item) {
+    final payment = item['payment'] as Map?;
+    final slip = payment?['slipImageUrl'] as String?;
+    final detail = payment == null
+        ? tr('Not paid yet')
+        : (payment['method'] == 'Bank' ? tr('Bank transfer') : tr('Cash'));
+    return Panel(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            leading: avatar(item['student']),
-            title: Text('${item['student']} · ${item['parent']['fullName']}'),
-            subtitle: Text('${item['route']} · ${money(item['amountDue'])}\n${p == null ? 'Unpaid' : '${p['status']} via ${p['method']}'}'),
-            isThreeLine: true,
-            trailing: trailing,
+          PersonRow(
+            name: item['student'],
+            detail: Text(tr('Parent: {name}', {'name': item['parent']['fullName']})),
+            trailing: CallButton(name: item['parent']['fullName'], phone: item['parent']['phoneNumber']),
           ),
-          if (p?['slipImageUrl'] != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.network(p['slipImageUrl'], height: 140, errorBuilder: (_, _, _) => Text(tr('Slip image unavailable'))),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(money(payment?['amount'] ?? item['amountDue']), style: context.text.titleLarge),
+                    Text(detail, style: context.text.bodyMedium!.copyWith(color: muted)),
+                  ],
+                ),
               ),
+              if (payment?['status'] == 'Completed') Pill.status('Completed'),
+            ],
+          ),
+          if (payment?['status'] == 'Pending') ...[
+            if (slip != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  button: true,
+                  label: tr('See the bank slip'),
+                  child: InkWell(
+                    onTap: () => open(context, PhotoScreen(title: tr('Bank slip'), url: slip)),
+                    child: ClipRRect(borderRadius: BorderRadius.circular(14), child: NetPhoto(slip, height: 150)),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 14),
+            BusyButton(
+              color: Tone.good.color,
+              icon: Icons.check_rounded,
+              label: tr('Confirm payment'),
+              onPressed: () => run(context, () => api.post('/driver/payments/${payment!['id']}/confirm')),
             ),
+          ] else if (payment == null) ...[
+            const SizedBox(height: 14),
+            BusyButton(outlined: true, icon: Icons.payments_outlined, label: tr('I got the cash'), onPressed: () => _cash(item)),
+          ],
         ],
       ),
     );
@@ -435,22 +698,53 @@ class _PaymentsTabState extends State<_PaymentsTab> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                periodPicker(_period, _shift),
-                const Spacer(),
-                TextButton.icon(onPressed: _remind, icon: const Icon(Icons.notifications_active_outlined), label: Text(tr('Remind unpaid'))),
-              ],
-            ),
+            child: MonthStepper(month: _month, shift: (m) => setState(() => _month = DateTime(_month.year, _month.month + m))),
           ),
           Expanded(
-            child: Loader<dynamic>(
-              key: ValueKey(_period),
-              load: () => api.get('/driver/payments?year=${_period.year}&month=${_period.month}'),
-              builder: (context, data, reload) {
+            child: Loader<Map>(
+              key: ValueKey(_month),
+              load: () async => await api.get('/driver/payments?year=${_month.year}&month=${_month.month}') as Map,
+              builder: (context, data) {
                 final items = data['items'] as List;
-                if (items.isEmpty) return emptyState(Icons.payments_rounded, 'No accepted students yet');
-                return ListView(padding: const EdgeInsets.only(bottom: 16), children: [for (final item in items) _tile(context, item, reload)]);
+                if (items.isEmpty) {
+                  return PageList(children: [
+                    EmptyState(icon: Icons.payments_outlined, title: tr('No students yet'), body: tr('Their monthly fees show up here.')),
+                  ]);
+                }
+                final (collected, due) = _collected(items);
+                final groups = [
+                  (tr('Waiting for you to confirm'), items.where((i) => i['payment']?['status'] == 'Pending')),
+                  (tr('Not paid yet'), items.where((i) => i['payment'] == null)),
+                  (tr('Paid'), items.where((i) => i['payment']?['status'] == 'Completed')),
+                ];
+                return PageList(
+                  children: [
+                    Panel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(tr('Fees collected'), style: context.text.bodyMedium!.copyWith(color: muted)),
+                          Text(money(collected), style: context.text.headlineMedium),
+                          const SizedBox(height: 10),
+                          LinearProgressIndicator(value: due == 0 ? 0 : collected / due, minHeight: 10, borderRadius: BorderRadius.circular(5)),
+                          const SizedBox(height: 8),
+                          Text(tr('of {total} this month', {'total': money(due)}), style: context.text.bodyMedium!.copyWith(color: muted)),
+                          if (groups[0].$2.isNotEmpty || groups[1].$2.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            BusyButton(
+                              outlined: true,
+                              onPressed: _remind,
+                              icon: Icons.notifications_active_outlined,
+                              label: tr('Remind parents who have not paid'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    for (final (title, rows) in groups)
+                      if (rows.isNotEmpty) ...[SectionTitle(title), for (final item in rows) _card(context, item)],
+                  ],
+                );
               },
             ),
           ),
@@ -458,80 +752,148 @@ class _PaymentsTabState extends State<_PaymentsTab> {
       );
 }
 
+/// One photo, full screen, that can be pinched to zoom.
+class PhotoScreen extends StatelessWidget {
+  const PhotoScreen({super.key, required this.title, required this.url});
+  final String title;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: InteractiveViewer(
+          maxScale: 5,
+          child: Center(
+            child: Image.network(
+              url,
+              loadingBuilder: (context, child, progress) => progress == null ? child : const CircularProgressIndicator(),
+              errorBuilder: (context, _, _) => EmptyState(icon: Icons.image_not_supported_outlined, title: tr('This photo cannot be shown')),
+            ),
+          ),
+        ),
+      );
+}
+
+// --- Profile ---
+
 class _ProfileTab extends StatelessWidget {
   const _ProfileTab();
 
   @override
-  Widget build(BuildContext context) => Loader<List<dynamic>>(
+  Widget build(BuildContext context) => Loader<List>(
         load: () => Future.wait([api.get('/driver/me'), api.get('/driver/subscriptions')]),
-        builder: (context, data, reload) => _ProfileBody(me: data[0], subscriptions: data[1] as List, reload: reload),
+        builder: (context, data) {
+          final [me as Map, subscriptions as List] = data;
+          final vehicle = me['vehicle'] as Map?;
+          final bank = me['bank'] as Map;
+          final account = '${bank['bankAccountNumber'] ?? ''}';
+          return PageList(
+            children: [
+              ProfileHeader(me['user'], extra: Stars(me['rating'])),
+              if (vehicle != null) ...[
+                SectionTitle(tr('My van')),
+                TileGroup(
+                  tiles: [
+                    ListTile(
+                      leading: const Icon(Icons.airport_shuttle_outlined),
+                      title: Align(alignment: Alignment.centerLeft, child: Plate(vehicle['registrationNumber'])),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(tr('{n} seats', {'n': vehicle['capacity']})),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: muted),
+                      onTap: () => open(context, EditVehicleScreen(vehicle: vehicle)),
+                    ),
+                  ],
+                ),
+              ],
+              SectionTitle(tr('Bank details')),
+              TileGroup(
+                tiles: [
+                  ListTile(
+                    leading: const Icon(Icons.account_balance_outlined),
+                    title: Text(account.isEmpty ? tr('Add your bank details') : account),
+                    subtitle: Text(
+                      account.isEmpty
+                          ? tr('Parents use these to pay you.')
+                          : [bank['bankName'], bank['bankBranch']].nonNulls.join(', '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: muted),
+                    onTap: () => open(context, BankScreen(bank: bank)),
+                  ),
+                ],
+              ),
+              SectionTitle(tr('GoSchool subscription')),
+              TileGroup(
+                tiles: [
+                  if (subscriptions.isEmpty) ListTile(title: Text(tr('Nothing to pay yet'))),
+                  for (final s in subscriptions)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(monthName(context, s['billingYear'], s['billingMonth']), style: context.text.titleMedium),
+                                Text(money(s['amount']), style: context.text.bodyMedium!.copyWith(color: muted)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              heightFactor: 1,
+                              child: s['status'] == 'Pending' ? Pill(Tone.wait, Icons.schedule_rounded, tr('Not paid yet')) : Pill.status(s['status']),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              ...accountSection(context, me['user']),
+            ],
+          );
+        },
       );
 }
 
-class _ProfileBody extends StatefulWidget {
-  const _ProfileBody({required this.me, required this.subscriptions, required this.reload});
-  final Map me;
-  final List subscriptions;
-  final VoidCallback reload;
+class BankScreen extends StatefulWidget {
+  const BankScreen({super.key, required this.bank});
+  final Map bank;
 
   @override
-  State<_ProfileBody> createState() => _ProfileBodyState();
+  State<BankScreen> createState() => _BankScreenState();
 }
 
-class _ProfileBodyState extends State<_ProfileBody> {
-  late final _bankName = TextEditingController(text: widget.me['bank']['bankName'] ?? '');
-  late final _bankBranch = TextEditingController(text: widget.me['bank']['bankBranch'] ?? '');
-  late final _bankAccount = TextEditingController(text: widget.me['bank']['bankAccountNumber'] ?? '');
+class _BankScreenState extends State<BankScreen> {
+  late final _name = TextEditingController(text: widget.bank['bankName'] ?? '');
+  late final _branch = TextEditingController(text: widget.bank['bankBranch'] ?? '');
+  late final _account = TextEditingController(text: widget.bank['bankAccountNumber'] ?? '');
 
-  Future<void> _saveBank() async {
-    final body = {'bankName': _bankName.text, 'bankBranch': _bankBranch.text, 'bankAccountNumber': _bankAccount.text};
-    if (await run(context, () => api.put('/driver/bank', body)) != null && mounted) showMessage(context, 'Bank details saved');
+  Future<void> _save() async {
+    final body = {'bankName': _name.text.trim(), 'bankBranch': _branch.text.trim(), 'bankAccountNumber': _account.text.trim()};
+    if (await run(context, () => api.put('/driver/bank', body)) == null || !mounted) return;
+    showMessage(context, tr('Bank details saved'));
+    Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final user = widget.me['user'];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        profileHeader(user),
-        if (widget.me['vehicle'] != null) ...[
-          sectionTitle('Van'),
-          ListTile(
-            tileColor: cloud,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            leading: const Icon(Icons.directions_bus_rounded),
-            title: Text('${widget.me['vehicle']['registrationNumber']}'),
-            subtitle: Text('${widget.me['vehicle']['capacity']} ${tr('seats')}'),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () async {
-              final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => EditVehicleScreen(vehicle: widget.me['vehicle'])));
-              if (saved == true) widget.reload();
-            },
-          ),
+  Widget build(BuildContext context) => FormPage(
+        title: tr('Bank details'),
+        submit: tr('Save'),
+        onSubmit: _save,
+        children: [
+          Text(tr('Parents use these to pay you.'), style: context.text.bodyLarge!.copyWith(color: muted)),
+          const SizedBox(height: 20),
+          field(_name, tr('Bank name'), capitals: TextCapitalization.words),
+          field(_branch, tr('Branch'), capitals: TextCapitalization.words),
+          field(_account, tr('Account number'), keyboard: TextInputType.number),
         ],
-        sectionTitle('Bank details'),
-        Text(tr('Shown to parents for transfers.'), style: TextStyle(color: muted)),
-        const SizedBox(height: 6),
-        field(_bankName, 'Bank name'),
-        field(_bankBranch, 'Branch'),
-        field(_bankAccount, 'Account number'),
-        const SizedBox(height: 6),
-        BusyButton(onPressed: _saveBank, label: 'Save bank details'),
-        sectionTitle('GoSchool subscription'),
-        if (widget.subscriptions.isEmpty) Text(tr('Nothing billed yet.'), style: TextStyle(color: muted)),
-        for (final s in widget.subscriptions)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(ym(s['billingYear'], s['billingMonth'])),
-            subtitle: Text(money(s['amount'])),
-            trailing: pill(s['status']),
-          ),
-        const SizedBox(height: 24),
-        ...accountActions(context, user, widget.reload),
-      ],
-    );
-  }
+      );
 }
 
 class EditVehicleScreen extends StatefulWidget {
@@ -547,29 +909,25 @@ class _EditVehicleScreenState extends State<EditVehicleScreen> {
   late final _capacity = TextEditingController(text: '${widget.vehicle['capacity']}');
 
   Future<void> _save() async {
-    final saved = await run(context, () => api.put('/driver/vehicle', {
-          'registrationNumber': _registration.text,
-          'capacity': parseNum('Passenger capacity', _capacity.text).toInt(),
-        }));
-    if (saved != null && mounted) Navigator.pop(context, true);
+    final body = {'registrationNumber': _registration.text.trim(), 'capacity': parseNum(tr('Number of seats'), _capacity.text).toInt()};
+    if (await run(context, () => api.put('/driver/vehicle', body)) != null && mounted) Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr('Edit van'))),
-        body: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            field(_registration, 'Vehicle registration number'),
-            field(_capacity, 'Passenger capacity', keyboard: TextInputType.number),
-            const SizedBox(height: 12),
-            BusyButton(onPressed: _save, label: 'Save'),
-          ],
-        ),
+  Widget build(BuildContext context) => FormPage(
+        title: tr('My van'),
+        submit: tr('Save'),
+        onSubmit: _save,
+        children: [
+          field(_registration, tr('Vehicle registration number'), capitals: TextCapitalization.characters),
+          field(_capacity, tr('Number of seats'), keyboard: TextInputType.number, check: isNumber),
+        ],
       );
 }
 
-/// The trip in progress: lists today's riders to mark, and shares the phone's position every 15 seconds.
+// --- The trip ---
+
+/// The trip in progress: one big button per child, and the phone's position shared every 15 seconds.
 // shortcut: location is only sent while this screen is open and the phone is awake; add a background location service when drivers need to lock the phone
 class TripScreen extends StatefulWidget {
   const TripScreen({super.key});
@@ -581,6 +939,7 @@ class TripScreen extends StatefulWidget {
 class _TripScreenState extends State<TripScreen> {
   Timer? _timer;
   String? _locationProblem;
+  int _inVan = 0;
 
   @override
   void initState() {
@@ -599,80 +958,169 @@ class _TripScreenState extends State<TripScreen> {
     String? problem;
     try {
       final here = await currentLocation();
-      await api.post('/driver/trip/location', {'latitude': here.latitude, 'longitude': here.longitude});
+      await api.post('/driver/trip/location', {'latitude': here.latitude, 'longitude': here.longitude}, true);
     } catch (e) {
-      problem = e.toString();
+      problem = errorText(e);
     }
     if (mounted && problem != _locationProblem) setState(() => _locationProblem = problem);
   }
 
   Future<void> _end() async {
-    if (!await confirm(context, tr('End this trip? Parents will stop seeing the van.')) || !mounted) return;
+    final sure = await confirm(
+      context,
+      title: tr('End this trip?'),
+      body: _inVan > 0
+          ? tr('{n} still marked as in the van. Check that everyone has got off.', {'n': _studentCount(_inVan)})
+          : tr('Parents will stop seeing the van.'),
+      action: tr('End trip'),
+      danger: true,
+    );
+    if (!sure || !mounted) return;
     if (await run(context, () => api.post('/driver/trip/stop')) != null && mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(tr('Trip in progress')),
-          actions: [TextButton(onPressed: _end, child: Text(tr('End trip'))), const SizedBox(width: 8)],
-        ),
+        appBar: AppBar(title: Text(tr('Trip in progress'))),
         body: Column(
           children: [
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: _locationProblem == null ? skySoft : ink, borderRadius: BorderRadius.circular(14)),
-              child: Text(
-                _locationProblem ?? tr('Sharing the van\'s location with parents. Keep this screen open.'),
-                style: TextStyle(fontSize: 13, color: _locationProblem == null ? navy : Colors.white),
-              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _locationProblem == null
+                  ? Notice(
+                      tone: Tone.good,
+                      icon: Icons.my_location_rounded,
+                      title: tr('Parents can see the van'),
+                      body: tr('Keep this screen open.'),
+                    )
+                  : Notice(
+                      tone: Tone.bad,
+                      icon: Icons.location_off_rounded,
+                      title: tr('Parents cannot see the van'),
+                      body: _locationProblem,
+                    ),
             ),
+            const SizedBox(height: 4),
             Expanded(
-              child: Loader<dynamic>(
-                load: () => api.get('/driver/trip'),
-                builder: (context, trip, reload) {
-                  final riders = trip['students'] as List;
-                  if (trip['routeId'] == null) return emptyState(Icons.navigation_rounded, 'This trip has ended.');
-                  if (riders.isEmpty) return emptyState(Icons.event_seat_rounded, 'No accepted students on this route yet.');
-                  Future<void> mark(Map rider, String type) async {
-                    if (await run(context, () => api.post('/driver/trip/mark', {'applicationId': rider['applicationId'], 'type': type})) != null) reload();
-                  }
-
-                  return ListView(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    children: [
-                      for (final r in riders)
-                        Card(
-                          child: Column(
-                            children: [
-                              ListTile(
-                                leading: avatar(r['student']),
-                                title: Text(r['student']),
-                                subtitle: Text('${r['stop']['school']} · ${r['stop']['pickupAddress']}\n${r['parentPhone']}'),
-                                isThreeLine: true,
-                                trailing: r['lastEvent'] == null ? null : pill(r['lastEvent'] == 'PickedUp' ? 'Picked up' : 'Dropped off'),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                child: Row(
-                                  children: [
-                                    Expanded(child: OutlinedButton(onPressed: () => mark(r, 'PickedUp'), child: Text(tr('Picked up')))),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: OutlinedButton(onPressed: () => mark(r, 'DroppedOff'), child: Text(tr('Dropped off')))),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
+              child: Loader<Map>(
+                load: () async {
+                  final trip = await api.get('/driver/trip') as Map;
+                  _inVan = (trip['students'] as List).where((r) => r['lastEvent'] == 'PickedUp').length;
+                  return trip;
                 },
+                builder: (context, trip) => _Riders(trip: trip),
               ),
             ),
           ],
         ),
+        bottomNavigationBar: BottomAction(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: Tone.bad.color),
+            onPressed: _end,
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: Text(tr('End trip')),
+          ),
+        ),
       );
+}
+
+class _Riders extends StatelessWidget {
+  const _Riders({required this.trip});
+  final Map trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final riders = trip['students'] as List;
+    if (trip['routeId'] == null) return PageList(children: [EmptyState(icon: Icons.flag_rounded, title: tr('This trip has ended'))]);
+    if (riders.isEmpty) {
+      return PageList(children: [EmptyState(icon: Icons.groups_rounded, title: tr('No students on this route yet'))]);
+    }
+    final started = riders.where((r) => r['lastEvent'] != null).length;
+    final inVan = riders.where((r) => r['lastEvent'] == 'PickedUp').length;
+    final stops = <int, List>{};
+    for (final r in riders) {
+      stops.putIfAbsent(r['stop']['sequence'], () => []).add(r);
+    }
+    return PageList(
+      children: [
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tr('{n} of {total} in the van now', {'n': inVan, 'total': riders.length}), style: context.text.titleLarge),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(value: started / riders.length, minHeight: 10, borderRadius: BorderRadius.circular(5)),
+            ],
+          ),
+        ),
+        for (final group in stops.values) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 10),
+            child: Row(
+              children: [
+                const Icon(Icons.place_rounded, color: brand),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(group.first['stop']['pickupAddress'], style: context.text.titleMedium),
+                      Text(group.first['stop']['school'], style: context.text.bodyMedium!.copyWith(color: muted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final r in group) _RiderCard(r),
+        ],
+      ],
+    );
+  }
+}
+
+/// One child on the trip. The button is always the next thing to do, sized for a quick glance and a thumb.
+class _RiderCard extends StatelessWidget {
+  const _RiderCard(this.rider);
+  final Map rider;
+
+  Future<void> _mark(BuildContext context, String type) async {
+    HapticFeedback.mediumImpact();
+    await run(context, () => api.post('/driver/trip/mark', {'applicationId': rider['applicationId'], 'type': type}));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = rider['lastEvent'];
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Person(rider['student']),
+              const SizedBox(width: 12),
+              Expanded(child: Text(rider['student'], style: context.text.titleLarge)),
+              CallButton(name: tr('parent of {child}', {'child': rider['student']}), phone: rider['parentPhone']),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (last == 'DroppedOff') ...[
+            Notice(tone: Tone.good, icon: Icons.check_circle_rounded, title: tr('Dropped off')),
+            const SizedBox(height: 4),
+            TextButton(onPressed: () => _mark(context, 'PickedUp'), child: Text(tr('Picked up again'))),
+          ] else
+            SizedBox(
+              height: MediaQuery.textScalerOf(context).scale(64),
+              child: BusyButton(
+                color: last == 'PickedUp' ? Tone.good.color : brand,
+                icon: last == 'PickedUp' ? Icons.logout_rounded : Icons.login_rounded,
+                label: last == 'PickedUp' ? tr('Dropped off') : tr('Picked up'),
+                onPressed: () => _mark(context, last == 'PickedUp' ? 'DroppedOff' : 'PickedUp'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

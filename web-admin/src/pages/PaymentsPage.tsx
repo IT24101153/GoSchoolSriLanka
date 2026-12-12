@@ -1,78 +1,83 @@
-import { useState } from "react";
+import { useMemo } from "react";
 import { useFetch } from "../api/useFetch";
-import type { Payment } from "../types";
-import { Badge } from "../Badge";
-import { useTable } from "../useTable";
+import { DataTable, type Column } from "../components/DataTable";
+import { Badge, MonthStepper, Page, Person, Problem, Stat, Tabs } from "../components/ui";
+import { day, money } from "../format";
+import { useMonth, useParam } from "../hooks";
+import type { PaymentRow } from "../types";
 
-interface PaymentRow {
-  payment: Payment;
-  student: string;
-  parent: string;
-  driver: string;
-  route: string;
-}
+const columns: Column<PaymentRow>[] = [
+  { title: "Student", cell: (row) => <Person name={row.student} detail={row.parent} />, by: (row) => row.student },
+  {
+    title: "Driver",
+    cell: (row) => (
+      <>
+        {row.driver}
+        <small>{row.route}</small>
+      </>
+    ),
+    by: (row) => row.driver,
+  },
+  { title: "Amount", cell: ({ payment: p }) => money(p.amount), by: ({ payment: p }) => p.amount, kind: "number" },
+  {
+    title: "Paid by",
+    cell: ({ payment: p }) => (
+      <>
+        {p.method === "Bank" ? "Bank transfer" : "Cash"}
+        {p.slipImageUrl && (
+          <small>
+            <a href={p.slipImageUrl} target="_blank" rel="noreferrer">
+              View slip
+            </a>
+          </small>
+        )}
+      </>
+    ),
+    by: ({ payment: p }) => p.method,
+  },
+  {
+    title: "Status",
+    cell: ({ payment: p }) => <Badge status={p.status === "Pending" ? "Unconfirmed" : p.status} />,
+    by: ({ payment: p }) => p.status,
+  },
+  { title: "Paid on", cell: ({ payment: p }) => (p.paidAt ? day(p.paidAt) : <span className="muted">Not yet</span>), by: ({ payment: p }) => p.paidAt ?? "" },
+];
 
-const now = new Date();
+const isPaid = (row: PaymentRow) => row.payment.status === "Completed";
+const total = (rows: PaymentRow[]) => rows.reduce((sum, row) => sum + row.payment.amount, 0);
 
-export function PaymentsPage() {
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const { data, error } = useFetch<PaymentRow[]>(`/admin/payments?year=${year}&month=${month}`);
+export default function PaymentsPage() {
+  const month = useMonth();
+  const [show, setShow] = useParam("show");
+  const { data, error, reload } = useFetch<PaymentRow[]>(`/admin/payments?year=${month.year}&month=${month.month}`);
 
-  const table = useTable(data, "payments");
+  const paid = useMemo(() => data?.filter(isPaid) ?? [], [data]);
+  const unconfirmed = useMemo(() => data?.filter((row) => !isPaid(row)) ?? [], [data]);
 
   return (
-    <section>
-      <h1>Parent → Driver Payments</h1>
-      <label>
-        Year <input id="year" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
-      </label>
-      <label>
-        Month <input id="month" type="number" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))} />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      {table.controls}
-      <table>
-        <thead>
-          <tr>
-            <th>Student</th>
-            <th>Parent</th>
-            <th>Driver</th>
-            <th>Route</th>
-            <th>Amount</th>
-            <th>Method</th>
-            <th>Status</th>
-            <th>Slip</th>
-            <th>Paid at</th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map(({ payment: p, student, parent, driver, route }) => (
-            <tr key={p.id}>
-              <td>{student}</td>
-              <td>{parent}</td>
-              <td>{driver}</td>
-              <td>{route}</td>
-              <td>LKR {p.amount}</td>
-              <td>{p.method}</td>
-              <td>
-                <Badge status={p.status} />
-              </td>
-              <td>
-                {p.slipImageUrl ? (
-                  <a href={p.slipImageUrl} target="_blank" rel="noreferrer">
-                    view
-                  </a>
-                ) : (
-                  "—"
-                )}
-              </td>
-              <td>{p.paidAt ? new Date(p.paidAt).toLocaleString() : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {data?.length === 0 && <p>No payments for this month.</p>}
-    </section>
+    <Page title="Payments" lead="What parents pay drivers. The driver confirms each one in the app." actions={<MonthStepper {...month} />}>
+      <Problem error={error} retry={reload} />
+      <div className="stats">
+        <Stat label="Paid" value={money(total(paid))} />
+        <Stat label="Not confirmed by the driver" value={money(total(unconfirmed))} />
+      </div>
+      <Tabs
+        label="Show payments"
+        value={show}
+        onChange={setShow}
+        options={[
+          { value: "", label: "All", count: data?.length },
+          { value: "unconfirmed", label: "Not confirmed", count: data && unconfirmed.length },
+          { value: "paid", label: "Paid", count: data && paid.length },
+        ]}
+      />
+      <DataTable
+        name="payments"
+        rows={data && (show === "paid" ? paid : show === "unconfirmed" ? unconfirmed : data)}
+        columns={columns}
+        id={(row) => row.payment.id}
+        empty="No payments this month."
+      />
+    </Page>
   );
 }

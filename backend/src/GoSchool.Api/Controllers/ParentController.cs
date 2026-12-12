@@ -172,6 +172,7 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
             student = new { a.Student.Id, a.Student.Name },
             route = new { a.Route.Id, a.Route.Name, a.Route.PricePerDay, a.Route.PricePerMonth },
             stop = Dto.Stop(a.Stop),
+            vehicle = a.Route.Driver.Vehicle is null ? null : Dto.Vehicle(a.Route.Driver.Vehicle),
             driver = new
             {
                 a.Route.Driver.Id, a.Route.Driver.FullName, a.Route.Driver.PhoneNumber,

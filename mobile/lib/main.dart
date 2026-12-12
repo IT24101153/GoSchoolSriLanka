@@ -1,56 +1,62 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'auth_screens.dart';
 import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await api.loadToken();
-  await loadLanguage();
+  await Future.wait([api.loadToken(), loadLanguage()]);
   runApp(const GoSchoolApp());
 }
 
-class GoSchoolApp extends StatelessWidget {
-  const GoSchoolApp({super.key});
+class GoSchoolApp extends StatefulWidget {
+  const GoSchoolApp({super.key, this.home = const StartScreen()});
+  final Widget home;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: language,
-        // The key rebuilds every screen, so text already on screen switches language too.
-        builder: (context, code, _) => MaterialApp(key: ValueKey(code), title: 'GoSchool', theme: appTheme, home: const StartScreen()),
-      );
+  State<GoSchoolApp> createState() => _GoSchoolAppState();
 }
 
-/// Sends a remembered session straight to its home screen, anyone else to login.
-class StartScreen extends StatefulWidget {
-  const StartScreen({super.key});
+class _GoSchoolAppState extends State<GoSchoolApp> {
+  final _navigator = GlobalKey<NavigatorState>();
 
-  @override
-  State<StartScreen> createState() => _StartScreenState();
-}
-
-class _StartScreenState extends State<StartScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
-  }
-
-  Future<void> _start() async {
-    if (api.token != null) {
-      try {
-        final me = await api.get('/auth/me');
-        if (mounted) await enterApp(context, me['user']);
-        return;
-      } catch (_) {
-        await api.saveToken(null);
-      }
-    }
-    if (mounted) {
-      Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
-    }
+    language.addListener(_languageChanged);
+    api.onSignedOut = () => _navigator.currentState?.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => LoginScreen(message: tr('Session expired. Please log in again.'))),
+          (_) => false,
+        );
   }
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+  void dispose() {
+    language.removeListener(_languageChanged);
+    super.dispose();
+  }
+
+  // Screens look up their words while building, so a new language has to rebuild all of them, const ones included.
+  void _languageChanged() {
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        navigatorKey: _navigator,
+        title: 'GoSchool',
+        debugShowCheckedModeBanner: false,
+        theme: appTheme(language.value),
+        locale: language.value == 'en' ? const Locale('en', 'GB') : Locale(language.value),
+        supportedLocales: const [Locale('en', 'GB'), Locale('si'), Locale('ta')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: widget.home,
+      );
 }

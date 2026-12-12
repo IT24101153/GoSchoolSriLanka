@@ -1,60 +1,56 @@
-import { useState } from "react";
-import { apiClient } from "../api/client";
-import { act, useFetch } from "../api/useFetch";
-import type { User, UserRole } from "../types";
-import { Badge } from "../Badge";
-import { useTable } from "../useTable";
+import { useMemo } from "react";
+import { Link } from "react-router-dom";
+import { useFetch } from "../api/useFetch";
+import { AccountActions } from "../components/actions";
+import { DataTable, type Column } from "../components/DataTable";
+import { Badge, Page, Person, Phone, Problem, Tabs } from "../components/ui";
+import { useParam } from "../hooks";
+import type { User } from "../types";
 
-export function UsersPage() {
-  const [role, setRole] = useState<UserRole | "">("");
-  const { data, error, reload } = useFetch<User[]>(`/admin/users${role ? `?role=${role}` : ""}`);
+const columns: Column<User>[] = [
+  {
+    title: "Name",
+    cell: (u) => <Person name={u.fullName} detail={u.email} to={u.role === "Driver" ? `/drivers/${u.id}` : undefined} />,
+    by: (u) => u.fullName,
+  },
+  { title: "Role", cell: (u) => u.role, by: (u) => u.role },
+  { title: "Phone", cell: (u) => <Phone number={u.phoneNumber} /> },
+  { title: "Status", cell: (u) => <Badge status={u.status} />, by: (u) => u.status },
+  {
+    title: "Actions",
+    // Approving is done from the driver's own page, where their van and photos are.
+    cell: (u) =>
+      u.status === "Pending" ? (
+        <Link className="button quiet small" to={`/drivers/${u.id}`}>
+          Review
+        </Link>
+      ) : (
+        <AccountActions user={u} />
+      ),
+    kind: "actions",
+  },
+];
 
-  const table = useTable(data, "users");
+export default function UsersPage() {
+  const { data, error, reload } = useFetch<User[]>("/admin/users");
+  const [role, setRole] = useParam("role");
+  const rows = useMemo(() => data && data.filter((u) => !role || u.role === role), [data, role]);
+  const count = (of: string) => data?.filter((u) => u.role === of).length;
 
   return (
-    <section>
-      <h1>Access Management</h1>
-      <label>
-        Role
-        <select id="role" value={role} onChange={(e) => setRole(e.target.value as UserRole | "")}>
-          <option value="">All</option>
-          <option>Driver</option>
-          <option>Parent</option>
-        </select>
-      </label>
-      {error && <p role="alert">{error}</p>}
-      {table.controls}
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Role</th>
-            <th>Email</th>
-            <th>Phone</th>
-            <th>Status</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((u) => (
-            <tr key={u.id}>
-              <td>{u.fullName}</td>
-              <td>{u.role}</td>
-              <td>{u.email}</td>
-              <td>{u.phoneNumber}</td>
-              <td>
-                <Badge status={u.status} />
-              </td>
-              <td>
-                {u.status === "Active" && <button className="ghost" onClick={() => act(() => apiClient.post(`/admin/users/${u.id}/suspend`), reload)}>Suspend</button>}
-                {u.status === "Suspended" && (
-                  <button onClick={() => act(() => apiClient.post(`/admin/users/${u.id}/reactivate`), reload)}>Reactivate</button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <Page title="User access" lead="Suspend an account, or let someone back in.">
+      <Problem error={error} retry={reload} />
+      <Tabs
+        label="Show users"
+        value={role}
+        onChange={setRole}
+        options={[
+          { value: "", label: "All", count: data?.length },
+          { value: "Driver", label: "Drivers", count: count("Driver") },
+          { value: "Parent", label: "Parents", count: count("Parent") },
+        ]}
+      />
+      <DataTable name="users" rows={rows} columns={columns} id={(u) => u.id} empty="No one here yet." />
+    </Page>
   );
 }

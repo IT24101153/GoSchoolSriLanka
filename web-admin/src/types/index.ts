@@ -18,6 +18,10 @@ export interface Vehicle {
   approvalStatus: AccountStatus;
 }
 
+export interface VehicleRow extends Vehicle {
+  driver: User;
+}
+
 export interface Stop {
   id: number;
   sequence: number;
@@ -36,6 +40,22 @@ export interface Route {
   stops: Stop[];
 }
 
+export interface RouteRow {
+  driver: User;
+  route: Route;
+}
+
+export interface StudentRow {
+  id: number;
+  name: string;
+  school: string;
+  schoolAddress: string;
+  primaryContactNumber: string;
+  emergencyContactNumber: string;
+  parent: User;
+  assignment: { routeId: number; route: string; driver: string; stop: string; arrivalTime: string } | null;
+}
+
 export interface Subscription {
   id: number;
   driverId: number;
@@ -44,6 +64,11 @@ export interface Subscription {
   amount: number;
   paidAt: string | null;
   status: "Pending" | "Completed" | "Overdue";
+}
+
+export interface SubscriptionRow {
+  subscription: Subscription;
+  driver: User;
 }
 
 export interface Payment {
@@ -56,6 +81,14 @@ export interface Payment {
   status: "Pending" | "Completed";
   slipImageUrl: string | null;
   paidAt: string | null;
+}
+
+export interface PaymentRow {
+  payment: Payment;
+  student: string;
+  parent: string;
+  driver: string;
+  route: string;
 }
 
 export interface DashboardSummary {

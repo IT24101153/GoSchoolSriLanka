@@ -1,75 +1,108 @@
-import { useState, type FormEvent } from "react";
-import { apiClient } from "../api/client";
+import { useMemo, useRef, useState } from "react";
+import { api } from "../api/client";
 import { act, useFetch } from "../api/useFetch";
-import type { Subscription, User } from "../types";
-import { Badge } from "../Badge";
-import { useTable } from "../useTable";
+import { MarkPaid } from "../components/actions";
+import { DataTable, type Column } from "../components/DataTable";
+import { Badge, Field, MonthStepper, Page, Person, Problem, Stat, Tabs } from "../components/ui";
+import { day, money, monthName, plural } from "../format";
+import { useMonth, useParam } from "../hooks";
+import type { SubscriptionRow } from "../types";
 
-const now = new Date();
+const columns: Column<SubscriptionRow>[] = [
+  {
+    title: "Driver",
+    cell: ({ driver }) => <Person name={driver.fullName} detail={driver.phoneNumber} to={`/drivers/${driver.id}`} />,
+    by: ({ driver }) => driver.fullName,
+  },
+  { title: "Amount", cell: ({ subscription: s }) => money(s.amount), by: ({ subscription: s }) => s.amount, kind: "number" },
+  {
+    title: "Status",
+    cell: ({ subscription: s }) => <Badge status={s.status === "Pending" ? "Unpaid" : s.status} />,
+    by: ({ subscription: s }) => s.status,
+  },
+  { title: "Paid on", cell: ({ subscription: s }) => (s.paidAt ? day(s.paidAt) : <span className="muted">Not yet</span>), by: ({ subscription: s }) => s.paidAt ?? "" },
+  { title: "Actions", cell: ({ subscription, driver }) => <MarkPaid subscription={subscription} driver={driver.fullName} />, kind: "actions" },
+];
 
-export function SubscriptionsPage() {
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [amount, setAmount] = useState(1500);
-  const { data, error, reload } = useFetch<{ subscription: Subscription; driver: User }[]>(`/admin/subscriptions?year=${year}&month=${month}`);
+const isPaid = (row: SubscriptionRow) => row.subscription.status === "Completed";
+const total = (rows: SubscriptionRow[]) => rows.reduce((sum, row) => sum + row.subscription.amount, 0);
 
-  function generate(e: FormEvent) {
-    e.preventDefault();
-    act(() => apiClient.post("/admin/subscriptions/generate", { year, month, amount }), reload);
-  }
+export default function SubscriptionsPage() {
+  const month = useMonth();
+  const period = monthName(month.year, month.month);
+  const [show, setShow] = useParam("show");
+  const [amount, setAmount] = useState("1500");
+  const billing = useRef<HTMLDialogElement>(null);
+  const { data, error, reload } = useFetch<SubscriptionRow[]>(`/admin/subscriptions?year=${month.year}&month=${month.month}`);
 
-  const table = useTable(data, "subscriptions");
+  const paid = useMemo(() => data?.filter(isPaid) ?? [], [data]);
+  const unpaid = useMemo(() => data?.filter((row) => !isPaid(row)) ?? [], [data]);
+
+  const bill = () =>
+    act(
+      () => api.post<{ created: number }>("/admin/subscriptions/generate", { year: month.year, month: month.month, amount: Number(amount) }),
+      ({ created }) => (created ? `${plural(created, "driver")} billed for ${period}.` : `Every active driver is already billed for ${period}.`),
+    );
 
   return (
-    <section>
-      <h1>Driver Subscriptions</h1>
-      <form onSubmit={generate}>
-        <label>
-          Year <input id="year" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
-        </label>
-        <label>
-          Month <input id="month" type="number" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))} />
-        </label>
-        <label>
-          Amount (LKR) <input id="amount" type="number" min={0} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
-        </label>
-        <button type="submit">Bill all active drivers for this month</button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      {table.controls}
-      <table>
-        <thead>
-          <tr>
-            <th>Driver</th>
-            <th>Period</th>
-            <th>Amount</th>
-            <th>Status</th>
-            <th>Paid at</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map(({ subscription: s, driver }) => (
-            <tr key={s.id}>
-              <td>{driver.fullName}</td>
-              <td>
-                {s.billingYear}-{String(s.billingMonth).padStart(2, "0")}
-              </td>
-              <td>LKR {s.amount}</td>
-              <td>
-                <Badge status={s.status} />
-              </td>
-              <td>{s.paidAt ? new Date(s.paidAt).toLocaleString() : "—"}</td>
-              <td>
-                {s.status !== "Completed" && (
-                  <button onClick={() => act(() => apiClient.post(`/admin/subscriptions/${s.id}/mark-paid`), reload)}>Mark paid</button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {data?.length === 0 && <p>No subscriptions for this month yet.</p>}
-    </section>
+    <Page
+      title="Subscriptions"
+      lead="What drivers pay GoSchool each month."
+      actions={
+        <>
+          <MonthStepper {...month} />
+          <button type="button" className="button" onClick={() => billing.current!.showModal()}>
+            Bill drivers
+          </button>
+        </>
+      }
+    >
+      <Problem error={error} retry={reload} />
+      <div className="stats">
+        <Stat label="Billed" value={money(total(paid) + total(unpaid))} />
+        <Stat label="Paid" value={money(total(paid))} />
+        <Stat label="Not paid" value={money(total(unpaid))} />
+      </div>
+      <Tabs
+        label="Show subscriptions"
+        value={show}
+        onChange={setShow}
+        options={[
+          { value: "", label: "All", count: data?.length },
+          { value: "unpaid", label: "Not paid", count: data && unpaid.length },
+          { value: "paid", label: "Paid", count: data && paid.length },
+        ]}
+      />
+      <DataTable
+        name="subscriptions"
+        rows={data && (show === "paid" ? paid : show === "unpaid" ? unpaid : data)}
+        columns={columns}
+        id={(row) => row.subscription.id}
+        empty={show ? "None this month." : `No driver has been billed for ${period} yet.`}
+      />
+
+      <dialog ref={billing} className="modal" aria-labelledby="bill">
+        <form method="dialog" onSubmit={bill}>
+          <h1 id="bill">Bill drivers for {period}</h1>
+          <p className="muted">Every active driver gets a bill and a message. Drivers already billed for this month are skipped.</p>
+          <Field
+            label="Amount for each driver (LKR)"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={1000000}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+          <div className="buttons">
+            <button type="button" className="button quiet" onClick={() => billing.current!.close()}>
+              Cancel
+            </button>
+            <button className="button">Bill drivers</button>
+          </div>
+        </form>
+      </dialog>
+    </Page>
   );
 }

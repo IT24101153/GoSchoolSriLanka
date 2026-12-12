@@ -31,14 +31,14 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.3
   image_picker: ^1.1.2
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   geolocator: ^14.1.2
+  url_launcher: ^6.3.3
+  flutter_localizations:
+    sdk: flutter
 
 dev_dependencies:
   flutter_test:
@@ -63,15 +63,10 @@ flutter:
   uses-material-design: true
 
   fonts:
-    - family: Inter
+    # One variable file: every weight, with Latin, Sinhala and Tamil letters.
+    - family: GoogleSans
       fonts:
-        - asset: assets/fonts/Inter-400.ttf
-        - asset: assets/fonts/Inter-500.ttf
-          weight: 500
-        - asset: assets/fonts/Inter-600.ttf
-          weight: 600
-        - asset: assets/fonts/Inter-700.ttf
-          weight: 700
+        - asset: assets/fonts/GoogleSans.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

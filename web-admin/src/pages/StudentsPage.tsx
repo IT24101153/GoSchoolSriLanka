@@ -1,58 +1,91 @@
+import { useMemo } from "react";
 import { useFetch } from "../api/useFetch";
-import type { User } from "../types";
-import { Badge } from "../Badge";
-import { useTable } from "../useTable";
+import { DataTable, type Column } from "../components/DataTable";
+import { Badge, Page, Person, Phone, Problem, Tabs } from "../components/ui";
+import { clock } from "../format";
+import { useParam } from "../hooks";
+import type { StudentRow } from "../types";
 
-interface StudentRow {
-  id: number;
-  name: string;
-  school: string;
-  schoolAddress: string;
-  primaryContactNumber: string;
-  emergencyContactNumber: string;
-  parent: User;
-  assignment: { routeId: number; route: string; driver: string; stop: string; arrivalTime: string } | null;
-}
+const columns: Column<StudentRow>[] = [
+  { title: "Student", cell: (s) => <Person name={s.name} detail={s.school} />, by: (s) => s.name },
+  {
+    title: "Parent",
+    cell: (s) => (
+      <>
+        {s.parent.fullName}
+        <small>
+          <Phone number={s.parent.phoneNumber} />
+        </small>
+      </>
+    ),
+    by: (s) => s.parent.fullName,
+  },
+  {
+    title: "Contact",
+    cell: (s) => (
+      <>
+        <Phone number={s.primaryContactNumber} />
+        <small>
+          <Phone number={s.emergencyContactNumber} /> in an emergency
+        </small>
+      </>
+    ),
+  },
+  {
+    title: "Van",
+    cell: (s) =>
+      s.assignment ? (
+        <>
+          {s.assignment.driver}
+          <small>{s.assignment.route}</small>
+        </>
+      ) : (
+        <Badge status="NoSeat" />
+      ),
+    by: (s) => s.assignment?.driver ?? "",
+  },
+  {
+    title: "Pickup",
+    cell: (s) =>
+      s.assignment ? (
+        <>
+          {clock(s.assignment.arrivalTime)}
+          <small>{s.assignment.stop}</small>
+        </>
+      ) : (
+        <span className="muted">None</span>
+      ),
+    by: (s) => s.assignment?.arrivalTime ?? "",
+  },
+];
 
-export function StudentsPage() {
-  const { data, error } = useFetch<StudentRow[]>("/admin/students");
-  const table = useTable(data, "students");
+export default function StudentsPage() {
+  const { data, error, reload } = useFetch<StudentRow[]>("/admin/students");
+  const [seat, setSeat] = useParam("seat");
+
+  const withSeat = useMemo(() => data?.filter((s) => s.assignment) ?? [], [data]);
+  const without = useMemo(() => data?.filter((s) => !s.assignment) ?? [], [data]);
 
   return (
-    <section>
-      <h1>Students</h1>
-      {error && <p role="alert">{error}</p>}
-      {table.controls}
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>School</th>
-            <th>Parent</th>
-            <th>Contacts</th>
-            <th>Driver / route</th>
-            <th>Pickup</th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((s) => (
-            <tr key={s.id}>
-              <td>{s.name}</td>
-              <td>
-                {s.school} — {s.schoolAddress}
-              </td>
-              <td>
-                {s.parent.fullName} ({s.parent.phoneNumber})
-              </td>
-              <td>
-                {s.primaryContactNumber} / {s.emergencyContactNumber}
-              </td>
-              <td>{s.assignment ? `${s.assignment.driver} — ${s.assignment.route}` : <Badge status="Unassigned" />}</td>
-              <td>{s.assignment ? `${s.assignment.stop} at ${s.assignment.arrivalTime.slice(0, 5)}` : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <Page title="Students" lead="Every child, and the van that takes them to school.">
+      <Problem error={error} retry={reload} />
+      <Tabs
+        label="Show students"
+        value={seat}
+        onChange={setSeat}
+        options={[
+          { value: "", label: "All", count: data?.length },
+          { value: "yes", label: "With a seat", count: data && withSeat.length },
+          { value: "no", label: "Without a seat", count: data && without.length },
+        ]}
+      />
+      <DataTable
+        name="students"
+        rows={data && (seat === "yes" ? withSeat : seat === "no" ? without : data)}
+        columns={columns}
+        id={(s) => s.id}
+        empty="No students here."
+      />
+    </Page>
   );
 }

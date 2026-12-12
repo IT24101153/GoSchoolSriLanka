@@ -1,49 +1,39 @@
-import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { AccountPage } from "./pages/AccountPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { DriverDetailPage } from "./pages/DriverDetailPage";
-import { DriversPage } from "./pages/DriversPage";
-import { LoginPage } from "./pages/LoginPage";
-import { PaymentsPage } from "./pages/PaymentsPage";
-import { RoutesPage } from "./pages/RoutesPage";
-import { StudentsPage } from "./pages/StudentsPage";
-import { SubscriptionsPage } from "./pages/SubscriptionsPage";
-import { UsersPage } from "./pages/UsersPage";
-import { VehiclesPage } from "./pages/VehiclesPage";
+import { Component, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Feedback } from "./components/Feedback";
+import { Shell } from "./components/Shell";
+import { NotFound, Problem } from "./components/ui";
+// The pages share one download on purpose: they are small, and loading each on its own made a first visit slower.
+import AccountPage from "./pages/AccountPage";
+import DashboardPage from "./pages/DashboardPage";
+import DriverDetailPage from "./pages/DriverDetailPage";
+import DriversPage from "./pages/DriversPage";
+import LoginPage from "./pages/LoginPage";
+import PaymentsPage from "./pages/PaymentsPage";
+import RoutesPage from "./pages/RoutesPage";
+import StudentsPage from "./pages/StudentsPage";
+import SubscriptionsPage from "./pages/SubscriptionsPage";
+import UsersPage from "./pages/UsersPage";
+import VehiclesPage from "./pages/VehiclesPage";
 
-function Layout() {
-  const navigate = useNavigate();
+/** Says so when a page cannot be shown, where React would leave the whole screen blank. */
+class Safely extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError = () => ({ failed: true });
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <Problem error="This page could not be shown." retry={() => window.location.reload()} />;
+  }
+}
+
+function AdminPages() {
+  const { pathname } = useLocation();
   if (!localStorage.getItem("token")) return <Navigate to="/login" replace />;
 
-  function logout() {
-    localStorage.removeItem("token");
-    navigate("/login");
-  }
-
   return (
-    <div className="shell">
-      <aside>
-        <div className="brand">
-          <span>GoSchool</span>
-        </div>
-        <nav>
-          <NavLink to="/" end>
-            Dashboard
-          </NavLink>
-          <NavLink to="/drivers">Drivers</NavLink>
-          <NavLink to="/subscriptions">Subscriptions</NavLink>
-          <NavLink to="/vehicles">Vehicles</NavLink>
-          <NavLink to="/students">Students</NavLink>
-          <NavLink to="/routes">Routes</NavLink>
-          <NavLink to="/payments">Payments</NavLink>
-          <NavLink to="/users">Access</NavLink>
-          <NavLink to="/account">Account</NavLink>
-        </nav>
-        <button className="ghost" onClick={logout}>
-          Log out
-        </button>
-      </aside>
-      <main>
+    <Shell>
+      <Safely key={pathname}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/drivers" element={<DriversPage />} />
@@ -55,18 +45,22 @@ function Layout() {
           <Route path="/payments" element={<PaymentsPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
-      </main>
-    </div>
+      </Safely>
+    </Shell>
   );
 }
 
 function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/*" element={<Layout />} />
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/*" element={<AdminPages />} />
+      </Routes>
+      <Feedback />
+    </>
   );
 }
 
