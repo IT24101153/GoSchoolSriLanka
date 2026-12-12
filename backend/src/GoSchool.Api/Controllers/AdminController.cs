@@ -22,8 +22,30 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             registeredParents = await db.Users.CountAsync(u => u.Role == UserRole.Parent),
             registeredStudents = await db.Students.CountAsync(),
             totalVehicles = await db.Vehicles.CountAsync(),
+            subscriptions = await SubscriptionSummary(),
         });
     }
+
+    private async Task<object> SubscriptionSummary()
+    {
+        var today = Billing.Today();
+        var states = (await Members().ToListAsync()).Select(d => Billing.State(d, today).Status).ToList();
+        var (year, month) = BillingPeriod.Current();
+        var (start, end) = Billing.MonthUtc(year, month);
+        return new
+        {
+            active = states.Count(s => s == "Active"),
+            notActive = states.Count(s => s == "NotActive"),
+            suspended = states.Count(s => s == "Suspended"),
+            waiting = await db.DriverSubscriptions.CountAsync(s => s.Status == PaymentStatus.Pending),
+            revenue = await db.DriverSubscriptions
+                .Where(s => s.Status == PaymentStatus.Completed && s.PaidAt >= start && s.PaidAt < end).SumAsync(s => s.Amount),
+        };
+    }
+
+    /// Drivers the admin approved: the ones who owe a subscription, suspended or not.
+    private IQueryable<User> Members() =>
+        db.Users.Where(u => u.Role == UserRole.Driver && (u.Status == AccountStatus.Active || u.Status == AccountStatus.Suspended));
 
     [HttpGet("drivers")]
     public async Task<IActionResult> Drivers([FromQuery] AccountStatus? status)
@@ -53,6 +75,12 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             bank = new { u.BankName, u.BankBranch, u.BankAccountNumber },
             vehicle = u.Vehicle is null ? null : Dto.Vehicle(u.Vehicle),
             routes = u.Routes.Select(Dto.Route),
+            subscriptions = new
+            {
+                state = Dto.State(Billing.State(u, Billing.Today())),
+                payments = (await db.DriverSubscriptions.Where(s => s.DriverId == id).OrderByDescending(s => s.SubmittedAt).ToListAsync())
+                    .Select(Dto.SubscriptionPayment),
+            },
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == id && a.Status == ApplicationStatus.Accepted),
             reviews = await db.Reviews.Where(r => r.DriverId == id).OrderByDescending(r => r.CreatedAt)
                 .Select(r => new { r.Id, r.Rating, r.Comment, r.CreatedAt, parent = r.Parent.FullName }).ToListAsync(),
@@ -171,4 +199,102 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
         }));
     }
 
+    // --- GoSchool settings and driver subscriptions ---
+
+    [HttpGet("settings")]
+    public async Task<IActionResult> Settings() => Ok(await db.Settings.FirstAsync());
+
+    [HttpPut("settings")]
+    public async Task<IActionResult> UpdateSettings(SettingsRequest req)
+    {
+        var settings = await db.Settings.FirstAsync();
+        settings.SubscriptionPrice = req.SubscriptionPrice;
+        settings.WhatsAppNumber = string.IsNullOrWhiteSpace(req.WhatsAppNumber) ? null : req.WhatsAppNumber.Trim();
+        settings.BankDetails = string.IsNullOrWhiteSpace(req.BankDetails) ? null : req.BankDetails.Trim();
+        await db.SaveChangesAsync();
+        return Ok(settings);
+    }
+
+    [HttpGet("subscriptions")]
+    public async Task<IActionResult> Subscriptions()
+    {
+        var today = Billing.Today();
+        var drivers = await Members().OrderBy(u => u.FullName).ToListAsync();
+        var waiting = await db.DriverSubscriptions.Where(s => s.Status == PaymentStatus.Pending).ToDictionaryAsync(s => s.DriverId);
+        var payments = await db.DriverSubscriptions.Include(s => s.Driver)
+            .Where(s => s.Status == PaymentStatus.Completed).OrderByDescending(s => s.PaidAt).ToListAsync();
+        return Ok(new
+        {
+            price = (await db.Settings.FirstAsync()).SubscriptionPrice,
+            drivers = drivers.Select(d => new
+            {
+                driver = Dto.User(d),
+                state = Dto.State(Billing.State(d, today)),
+                waiting = waiting.TryGetValue(d.Id, out var w) ? Dto.SubscriptionPayment(w) : null,
+            }),
+            payments = payments.Select(p => new { payment = Dto.SubscriptionPayment(p), driver = Dto.User(p.Driver) }),
+        });
+    }
+
+    [HttpPost("subscriptions/{id:int}/approve")]
+    public async Task<IActionResult> ApproveSubscription(int id)
+    {
+        var s = await db.DriverSubscriptions.Include(x => x.Driver).FirstOrDefaultAsync(x => x.Id == id);
+        if (s is null) return NotFound();
+        if (s.Status == PaymentStatus.Completed) return Conflict(new { message = "Already approved" });
+        Approve(s);
+        await db.SaveChangesAsync();
+        return Ok(Dto.SubscriptionPayment(s));
+    }
+
+    [HttpPost("subscriptions/{id:int}/reject")]
+    public async Task<IActionResult> RejectSubscription(int id)
+    {
+        var s = await db.DriverSubscriptions.FirstOrDefaultAsync(x => x.Id == id && x.Status == PaymentStatus.Pending);
+        if (s is null) return NotFound();
+        db.DriverSubscriptions.Remove(s);
+        db.Notify(s.DriverId, "Your GoSchool payment receipt was not accepted. Please contact GoSchool.");
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPost("drivers/{id:int}/subscription/cash")]
+    public async Task<IActionResult> RecordSubscriptionCash(int id)
+    {
+        var driver = await Members().FirstOrDefaultAsync(u => u.Id == id);
+        if (driver is null) return NotFound();
+        var s = new DriverSubscription { Driver = driver, Amount = (await db.Settings.FirstAsync()).SubscriptionPrice, Method = PaymentMethod.Cash };
+        db.DriverSubscriptions.Add(s);
+        Approve(s);
+        await db.SaveChangesAsync();
+        return Ok(Dto.SubscriptionPayment(s));
+    }
+
+    [HttpPost("drivers/{id:int}/remind")]
+    public async Task<IActionResult> RemindDriver(int id)
+    {
+        if (!await Members().AnyAsync(u => u.Id == id)) return NotFound();
+        var price = (await db.Settings.FirstAsync()).SubscriptionPrice;
+        db.Notify(id, $"Please pay your GoSchool subscription of LKR {price:0.##}.");
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// 30 more days for the driver; a suspended driver is let back in, starting from today.
+    private void Approve(DriverSubscription s)
+    {
+        var driver = s.Driver;
+        var restart = driver.Status == AccountStatus.Suspended || driver.PaidUntil is null;
+        var (from, to) = Billing.NextCover(driver.PaidUntil, restart, Billing.Today());
+        s.Status = PaymentStatus.Completed;
+        s.PaidAt = DateTime.UtcNow;
+        s.CoversFrom = from;
+        s.CoversTo = to;
+        s.InvoiceKey = Billing.InvoiceKey();
+        driver.PaidUntil = to;
+        if (driver.Status == AccountStatus.Suspended) driver.Status = AccountStatus.Active;
+        db.Notify(driver.Id, $"Your GoSchool payment was approved. You are paid until {to:d MMM yyyy}.");
+    }
 }
+
+public record SettingsRequest([Range(0, 1_000_000)] decimal SubscriptionPrice, string? WhatsAppNumber, string? BankDetails);

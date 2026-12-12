@@ -7,6 +7,7 @@ namespace GoSchool.Api.Controllers;
 
 [ApiController]
 [Route("api/notifications")]
+[AllowSuspended]
 [Authorize]
 public class NotificationsController(GoSchoolDbContext db) : ControllerBase
 {

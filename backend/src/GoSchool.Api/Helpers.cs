@@ -126,7 +126,23 @@ public static class Extensions
 
 public static class Dto
 {
-    public static object User(User u) => new { u.Id, u.Role, u.FullName, u.Email, u.PhoneNumber, u.Status, u.EmailVerified };
+    public static object User(User u) => new
+    {
+        u.Id, u.Role, u.FullName, u.Email, u.PhoneNumber, u.WhatsAppNumber, whatsApp = WhatsApp(u), u.Status, u.EmailVerified,
+    };
+
+    /// The digits a wa.me link needs: the person's WhatsApp number, or their phone number when they gave none.
+    public static string WhatsApp(User u) => Billing.WhatsApp(string.IsNullOrWhiteSpace(u.WhatsAppNumber) ? u.PhoneNumber : u.WhatsAppNumber);
+
+    public static string? InvoiceUrl(string? key) => key is null ? null : $"/invoices/{key}";
+
+    public static object SubscriptionPayment(DriverSubscription s) => new
+    {
+        s.Id, s.DriverId, s.Amount, s.Method, s.Status, s.SlipImageUrl, s.SubmittedAt, s.PaidAt, s.CoversFrom, s.CoversTo,
+        invoiceUrl = InvoiceUrl(s.InvoiceKey),
+    };
+
+    public static object State(SubscriptionState s) => new { s.Status, s.PaidUntil, s.DaysOverdue };
 
     public static object Vehicle(Vehicle v) => new { v.Id, v.RegistrationNumber, v.Capacity, v.PhotoUrls, v.ApprovalStatus };
 

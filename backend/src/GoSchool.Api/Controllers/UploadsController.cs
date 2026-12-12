@@ -9,6 +9,7 @@ namespace GoSchool.Api.Controllers;
 [ApiController]
 [Route("api/uploads")]
 [Authorize]
+[AllowSuspended]
 public class UploadsController(IWebHostEnvironment env, IConfiguration config, IHttpClientFactory http) : ControllerBase
 {
     [HttpPost]

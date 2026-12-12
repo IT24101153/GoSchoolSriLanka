@@ -24,7 +24,7 @@ public class TokenAuthHandler(
 
         var user = await db.Sessions.AsNoTracking().Where(s => s.Token == token).Select(s => s.User).FirstOrDefaultAsync();
         if (user is null) return AuthenticateResult.Fail("Invalid token");
-        if (user.Status is AccountStatus.Suspended or AccountStatus.Rejected) return AuthenticateResult.Fail("Account disabled");
+        if (Disabled(user)) return AuthenticateResult.Fail("Account disabled");
 
         var identity = new ClaimsIdentity(
         [
@@ -34,4 +34,8 @@ public class TokenAuthHandler(
         ], SchemeName);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
+
+    /// Suspended drivers keep their session so the app can ask them to pay; suspended parents and rejected accounts are locked out.
+    public static bool Disabled(User user) =>
+        user.Status == AccountStatus.Rejected || (user.Status == AccountStatus.Suspended && user.Role != UserRole.Driver);
 }

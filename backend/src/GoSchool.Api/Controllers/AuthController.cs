@@ -12,6 +12,7 @@ namespace GoSchool.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[AllowSuspended]
 public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, EmailSender email, ILogger<AuthController> logger) : ControllerBase
 {
     private static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(10);
@@ -126,6 +127,7 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
             return BadRequest(new { message = "Home address and location are required" });
         user.FullName = req.FullName.Trim();
         user.PhoneNumber = req.PhoneNumber.Trim();
+        user.WhatsAppNumber = string.IsNullOrWhiteSpace(req.WhatsAppNumber) ? null : req.WhatsAppNumber.Trim();
         if (user.Role == UserRole.Parent)
         {
             user.HomeAddress = req.HomeAddress;
@@ -192,7 +194,7 @@ public class AuthController(GoSchoolDbContext db, IPasswordHasher<User> hasher, 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
         if (user is null || hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { message = "Invalid email or password" });
-        if (user.Status is AccountStatus.Suspended or AccountStatus.Rejected)
+        if (TokenAuthHandler.Disabled(user))
             return StatusCode(StatusCodes.Status403Forbidden, new { message = $"Account is {user.Status}" });
 
         return Ok(await StartSession(user));
@@ -276,7 +278,8 @@ public record ProfileRequest(
     [MinLength(1)] string PhoneNumber,
     string? HomeAddress,
     [Range(-90, 90)] double? HomeLatitude,
-    [Range(-180, 180)] double? HomeLongitude);
+    [Range(-180, 180)] double? HomeLongitude,
+    string? WhatsAppNumber = null);
 
 public record ChangePasswordRequest(string CurrentPassword, [MinLength(6)] string NewPassword);
 

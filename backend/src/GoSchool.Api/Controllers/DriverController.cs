@@ -25,6 +25,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
             bank = new { u.BankName, u.BankBranch, u.BankAccountNumber },
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted),
             pendingRequests = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Pending),
+            subscription = Dto.State(Billing.State(u, Billing.Today())),
             rating = Dto.Rating(await db.Reviews.Where(r => r.DriverId == DriverId).Select(r => r.Rating).ToListAsync()),
             tripRouteId = u.Vehicle?.TripRouteId,
         });
@@ -71,6 +72,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
                 applicationId = a.Id,
                 student = a.Student.Name,
                 parentPhone = a.Student.Parent.PhoneNumber,
+                parentWhatsApp = Billing.WhatsApp(a.Student.Parent.WhatsAppNumber ?? a.Student.Parent.PhoneNumber),
                 stop = new { a.Stop.Sequence, a.Stop.School, a.Stop.PickupAddress },
                 lastEvent = db.TripEvents.Where(e => e.ApplicationId == a.Id && e.At >= today)
                     .OrderByDescending(e => e.At).Select(e => (TripEventType?)e.Type).FirstOrDefault(),
@@ -237,7 +239,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
         {
             a.Id, a.Status, a.AppliedAt, a.RespondedAt,
             student = new { a.Student.Id, a.Student.Name, a.Student.School, a.Student.SchoolAddress },
-            parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber, a.Student.Parent.HomeAddress },
+            parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber, whatsApp = Dto.WhatsApp(a.Student.Parent), a.Student.Parent.HomeAddress },
             route = new { a.Route.Id, a.Route.Name },
             stop = Dto.Stop(a.Stop),
         }));
@@ -292,7 +294,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
             {
                 applicationId = a.Id,
                 student = a.Student.Name,
-                parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber },
+                parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber, whatsApp = Billing.WhatsApp(a.Student.Parent.WhatsAppNumber ?? a.Student.Parent.PhoneNumber) },
                 route = a.Route.Name,
                 amountDue = a.Route.PricePerMonth,
                 payment = a.Payments
@@ -356,9 +358,52 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
         return Ok(new { sent = unpaid.Count });
     }
 
+    // --- GoSchool subscription: reachable while suspended, since paying is how a suspended driver gets back in ---
+
+    [AllowSuspended]
+    [HttpGet("subscription")]
+    public async Task<IActionResult> Subscription()
+    {
+        var u = await db.Users.FirstAsync(x => x.Id == DriverId);
+        var settings = await db.Settings.FirstAsync();
+        var payments = await db.DriverSubscriptions.Where(s => s.DriverId == DriverId).OrderByDescending(s => s.SubmittedAt).ToListAsync();
+        var waiting = payments.FirstOrDefault(p => p.Status == PaymentStatus.Pending);
+        return Ok(new
+        {
+            state = Dto.State(Billing.State(u, Billing.Today())),
+            price = settings.SubscriptionPrice,
+            settings.BankDetails,
+            whatsApp = Billing.WhatsApp(settings.WhatsAppNumber),
+            waiting = waiting is null ? null : Dto.SubscriptionPayment(waiting),
+            payments = payments.Where(p => p.Status == PaymentStatus.Completed).Select(Dto.SubscriptionPayment),
+        });
+    }
+
+    [AllowSuspended]
+    [HttpPost("subscription/payments")]
+    public async Task<IActionResult> PaySubscription(SubscriptionPaymentRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.SlipImageUrl)) return BadRequest(new { message = "Upload the payment receipt first" });
+        if (await db.DriverSubscriptions.AnyAsync(s => s.DriverId == DriverId && s.Status == PaymentStatus.Pending))
+            return Conflict(new { message = "Your last payment is still waiting for approval" });
+
+        var driver = await db.Users.FirstAsync(x => x.Id == DriverId);
+        var payment = new DriverSubscription
+        {
+            DriverId = DriverId, Amount = (await db.Settings.FirstAsync()).SubscriptionPrice, SlipImageUrl = req.SlipImageUrl.Trim(),
+        };
+        db.DriverSubscriptions.Add(payment);
+        foreach (var adminId in await db.Users.Where(x => x.Role == UserRole.Admin).Select(x => x.Id).ToListAsync())
+            db.Notify(adminId, $"{driver.FullName} sent a GoSchool subscription receipt for approval.");
+        await db.SaveChangesAsync();
+        return Ok(Dto.SubscriptionPayment(payment));
+    }
+
     private static (int, int) Period(int? year, int? month) =>
         year is not null && month is not null ? (year.Value, month.Value) : BillingPeriod.Current();
 }
+
+public record SubscriptionPaymentRequest(string SlipImageUrl);
 
 public record VehicleRequest([MinLength(1)] string RegistrationNumber, [Range(1, 100)] int Capacity);
 

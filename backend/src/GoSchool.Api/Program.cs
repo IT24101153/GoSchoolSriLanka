@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Filters.Add<SuspendedDriverFilter>())
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 
@@ -22,7 +22,8 @@ builder.Services.AddHttpClient();
 builder.Services.AddAuthentication(TokenAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, TokenAuthHandler>(TokenAuthHandler.SchemeName, _ => { });
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("ActiveDriver", p => p.RequireRole("Driver").RequireClaim("status", "Active"));
+    // Suspended drivers pass here; SuspendedDriverFilter then keeps them to paying their subscription.
+    .AddPolicy("ActiveDriver", p => p.RequireRole("Driver").RequireClaim("status", "Active", "Suspended"));
 
 const string AdminWebOrigin = "AdminWebOrigin";
 builder.Services.AddCors(options =>

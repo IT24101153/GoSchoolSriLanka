@@ -122,7 +122,7 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
 
     private static object Card(RouteCard c) => new
     {
-        driver = new { c.Route.Driver.Id, c.Route.Driver.FullName, c.Route.Driver.PhoneNumber },
+        driver = new { c.Route.Driver.Id, c.Route.Driver.FullName, c.Route.Driver.PhoneNumber, whatsApp = Dto.WhatsApp(c.Route.Driver) },
         vehicle = Dto.Vehicle(c.Route.Driver.Vehicle!),
         seatsAvailable = c.SeatsAvailable,
         route = Dto.Route(c.Route),
@@ -175,7 +175,7 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
             vehicle = a.Route.Driver.Vehicle is null ? null : Dto.Vehicle(a.Route.Driver.Vehicle),
             driver = new
             {
-                a.Route.Driver.Id, a.Route.Driver.FullName, a.Route.Driver.PhoneNumber,
+                a.Route.Driver.Id, a.Route.Driver.FullName, a.Route.Driver.PhoneNumber, whatsApp = Dto.WhatsApp(a.Route.Driver),
                 bank = a.Status == ApplicationStatus.Accepted
                     ? new { a.Route.Driver.BankName, a.Route.Driver.BankBranch, a.Route.Driver.BankAccountNumber }
                     : null,

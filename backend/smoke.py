@@ -121,16 +121,58 @@ call("POST", "/parent/payments", {"applicationId": app["id"], "billingYear": YEA
 cash = call("POST", "/driver/payments", {"applicationId": app["id"], "billingYear": YEAR, "billingMonth": MONTH + 1 if MONTH < 12 else 1}, token=D)
 assert cash["method"] == "Cash" and cash["status"] == "Completed"
 
-# Driver subscriptions: admin bills the month, marks paid, dashboard reflects it
-created = call("POST", "/admin/subscriptions/generate", {"year": YEAR, "month": MONTH, "amount": 1500}, token=A)["created"]
-assert created >= 1
-assert call("POST", "/admin/subscriptions/generate", {"year": YEAR, "month": MONTH, "amount": 1500}, token=A)["created"] == 0
-sub = next(s["subscription"] for s in call("GET", f"/admin/subscriptions?year={YEAR}&month={MONTH}", token=A) if s["driver"]["id"] == driver_id)
-assert sub["status"] == "Pending"
-call("POST", f"/admin/subscriptions/{sub['id']}/mark-paid", token=A)
-assert call("GET", "/driver/subscriptions", token=D)[0]["status"] == "Completed"
+# Driver subscription: receipt -> admin approves 30 days; suspended drivers only reach their subscription
+TODAY = NOW.date()
+state = call("GET", "/driver/subscription", token=D)
+assert state["state"]["status"] == "NotActive" and state["state"]["paidUntil"] is None and state["price"] == 1500
+call("POST", "/driver/subscription/payments", {"slipImageUrl": ""}, token=D, expect=400)
+receipt = call("POST", "/driver/subscription/payments", {"slipImageUrl": "http://example.com/receipt.jpg"}, token=D)
+assert receipt["status"] == "Pending" and receipt["amount"] == 1500 and receipt["invoiceUrl"] is None
+call("POST", "/driver/subscription/payments", {"slipImageUrl": "http://example.com/receipt.jpg"}, token=D, expect=409)
+row = next(r for r in call("GET", "/admin/subscriptions", token=A)["drivers"] if r["driver"]["id"] == driver_id)
+assert row["waiting"]["id"] == receipt["id"] and row["state"]["status"] == "NotActive"
+approved = call("POST", f"/admin/subscriptions/{receipt['id']}/approve", token=A)
+assert approved["coversFrom"] == TODAY.isoformat() and approved["coversTo"] == (TODAY + timedelta(days=29)).isoformat()
+state = call("GET", "/driver/subscription", token=D)["state"]
+assert state["status"] == "Active" and state["paidUntil"] == (TODAY + timedelta(days=29)).isoformat()
+assert call("GET", "/driver/me", token=D)["subscription"]["status"] == "Active"
+with urllib.request.urlopen(BASE[:-4] + approved["invoiceUrl"]) as r:
+    invoice = r.read().decode()
+    assert r.status == 200 and "GS-" in invoice and "Kamal Perera" in invoice
+try:
+    urllib.request.urlopen(BASE[:-4] + "/invoices/nope")
+    raise AssertionError("an unknown invoice key must give 404")
+except urllib.error.HTTPError as e:
+    assert e.code == 404
+call("POST", f"/admin/drivers/{driver_id}/remind", token=A, expect=204)
+assert any(p["payment"]["id"] == receipt["id"] for p in call("GET", "/admin/subscriptions", token=A)["payments"])
 dash = call("GET", "/admin/dashboard", token=A)
-assert dash["activeDrivers"] >= 1 and dash["subscriptions"]["paid"] >= 1
+assert dash["activeDrivers"] >= 1 and dash["subscriptions"]["active"] >= 1 and dash["subscriptions"]["revenue"] >= 1500
+
+call("POST", f"/admin/users/{driver_id}/suspend", token=A)
+D = call("POST", "/auth/login", {"email": f"driver-{RUN}@test.lk", "password": "secret123"})["token"]
+assert call("GET", "/driver/subscription", token=D)["state"]["status"] == "Suspended"
+blocked = call("GET", "/driver/routes", token=D, expect=403)
+assert blocked["code"] == "suspended"
+again = call("POST", "/driver/subscription/payments", {"slipImageUrl": "http://example.com/receipt2.jpg"}, token=D)
+call("POST", f"/admin/subscriptions/{again['id']}/approve", token=A)
+assert call("GET", "/driver/subscription", token=D)["state"]["status"] == "Active"
+call("GET", "/driver/routes", token=D)
+bad = call("POST", "/driver/subscription/payments", {"slipImageUrl": "http://example.com/blurry.jpg"}, token=D)
+call("POST", f"/admin/subscriptions/{bad['id']}/reject", token=A, expect=204)
+assert call("GET", "/driver/subscription", token=D)["waiting"] is None
+call("POST", f"/admin/drivers/{driver_id}/subscription/cash", token=A)
+
+settings = call("GET", "/admin/settings", token=A)
+call("PUT", "/admin/settings", {**settings, "subscriptionPrice": 2000, "whatsAppNumber": "077 000 1111", "bankDetails": "BOC 123"}, token=A)
+mine = call("GET", "/driver/subscription", token=D)
+assert mine["price"] == 2000 and mine["whatsApp"] == "94770001111" and mine["bankDetails"] == "BOC 123"
+call("PUT", "/admin/settings", settings, token=A)
+call("PUT", "/auth/profile", {"fullName": "Kamal Perera", "phoneNumber": "0771234567", "whatsAppNumber": "+94 71 555 0000"}, token=D)
+assert call("GET", "/auth/me", token=D)["user"]["whatsApp"] == "94715550000"
+call("PUT", "/auth/profile", {"fullName": "Kamal Perera", "phoneNumber": "0771234567", "whatsAppNumber": ""}, token=D)
+assert call("GET", "/auth/me", token=D)["user"]["whatsApp"] == "94771234567"
+assert call("GET", "/parent/applications", token=P)[0]["driver"]["whatsApp"] == "94771234567"
 
 # Admin read-only views and notifications
 assert any(s["id"] == student["id"] and s["assignment"]["route"] == route["name"] for s in call("GET", "/admin/students", token=A))
