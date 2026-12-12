@@ -90,11 +90,13 @@ public static class DemoData
         {
             BillingYear = y, BillingMonth = m, Amount = colombo.PricePerMonth, Method = method, Status = status,
             PaidAt = status == PaymentStatus.Completed ? DateTime.UtcNow : null,
+            InvoiceKey = status == PaymentStatus.Completed ? Billing.InvoiceKey() : null,
         };
         Application Seat(Student student, RouteStop stop, ApplicationStatus status, params Payment[] payments) => new()
         {
             Student = student, Route = colombo, Stop = stop, Status = status,
             RespondedAt = status == ApplicationStatus.Pending ? null : DateTime.UtcNow, Payments = payments,
+            PaymentDay = Billing.PaymentDay(DateTime.UtcNow),
         };
         db.Applications.AddRange(
             // Paid up: last month and this month in cash.
@@ -105,9 +107,17 @@ public static class DemoData
             // New request for the driver to accept or decline.
             Seat(sahan, royal, ApplicationStatus.Pending));
 
+        // Paid for the 30 days that ended 3 days ago, so the demo driver shows as not active, with a new receipt waiting.
+        var today = Billing.Today();
+        driver.PaidUntil = today.AddDays(-3);
         db.DriverSubscriptions.AddRange(
-            new DriverSubscription { Driver = driver, BillingYear = lastYear, BillingMonth = lastMonth, Amount = 1500, Status = PaymentStatus.Completed, PaidAt = DateTime.UtcNow },
-            new DriverSubscription { Driver = driver, BillingYear = year, BillingMonth = month, Amount = 1500 });
+            new DriverSubscription
+            {
+                Driver = driver, Amount = 1500, Method = PaymentMethod.Cash, Status = PaymentStatus.Completed,
+                SubmittedAt = DateTime.UtcNow.AddDays(-33), PaidAt = DateTime.UtcNow.AddDays(-33),
+                CoversFrom = today.AddDays(-32), CoversTo = today.AddDays(-3), InvoiceKey = Billing.InvoiceKey(),
+            },
+            new DriverSubscription { Driver = driver, Amount = 1500, SlipImageUrl = "https://res.cloudinary.com/demo/image/upload/sample.jpg" });
 
         db.Notifications.AddRange(
             new Notification { User = driver, Message = "Sahan Silva applied for a seat on Colombo 07 Morning." },

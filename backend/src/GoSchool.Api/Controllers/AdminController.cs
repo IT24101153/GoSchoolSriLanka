@@ -15,8 +15,6 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard()
     {
-        var (year, month) = BillingPeriod.Current();
-        var thisMonth = db.DriverSubscriptions.Where(s => s.BillingYear == year && s.BillingMonth == month);
         return Ok(new
         {
             activeDrivers = await db.Users.CountAsync(u => u.Role == UserRole.Driver && u.Status == AccountStatus.Active),
@@ -24,16 +22,6 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             registeredParents = await db.Users.CountAsync(u => u.Role == UserRole.Parent),
             registeredStudents = await db.Students.CountAsync(),
             totalVehicles = await db.Vehicles.CountAsync(),
-            subscriptions = new
-            {
-                year,
-                month,
-                paid = await thisMonth.CountAsync(s => s.Status == PaymentStatus.Completed),
-                pending = await thisMonth.CountAsync(s => s.Status == PaymentStatus.Pending),
-                overdue = await db.DriverSubscriptions.CountAsync(s => s.Status == PaymentStatus.Pending
-                    && (s.BillingYear < year || (s.BillingYear == year && s.BillingMonth < month))),
-                revenue = await thisMonth.Where(s => s.Status == PaymentStatus.Completed).SumAsync(s => s.Amount),
-            },
         });
     }
 
@@ -56,7 +44,6 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
         var u = await db.Users
             .Include(x => x.Vehicle)
             .Include(x => x.Routes).ThenInclude(r => r.Stops)
-            .Include(x => x.Subscriptions)
             .FirstOrDefaultAsync(x => x.Id == id && x.Role == UserRole.Driver);
         if (u is null) return NotFound();
 
@@ -66,7 +53,6 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
             bank = new { u.BankName, u.BankBranch, u.BankAccountNumber },
             vehicle = u.Vehicle is null ? null : Dto.Vehicle(u.Vehicle),
             routes = u.Routes.Select(Dto.Route),
-            subscriptions = u.Subscriptions.OrderByDescending(s => s.BillingYear).ThenByDescending(s => s.BillingMonth).Select(Dto.Subscription),
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == id && a.Status == ApplicationStatus.Accepted),
             reviews = await db.Reviews.Where(r => r.DriverId == id).OrderByDescending(r => r.CreatedAt)
                 .Select(r => new { r.Id, r.Rating, r.Comment, r.CreatedAt, parent = r.Parent.FullName }).ToListAsync(),
@@ -185,51 +171,4 @@ public class AdminController(GoSchoolDbContext db) : ControllerBase
         }));
     }
 
-    [HttpGet("subscriptions")]
-    public async Task<IActionResult> Subscriptions([FromQuery] int? year, [FromQuery] int? month)
-    {
-        var query = db.DriverSubscriptions.AsQueryable();
-        if (year is not null) query = query.Where(s => s.BillingYear == year);
-        if (month is not null) query = query.Where(s => s.BillingMonth == month);
-        var subs = await query.Include(s => s.Driver)
-            .OrderByDescending(s => s.BillingYear).ThenByDescending(s => s.BillingMonth).ThenBy(s => s.Driver.FullName)
-            .ToListAsync();
-        return Ok(subs.Select(s => new { subscription = Dto.Subscription(s), driver = Dto.User(s.Driver) }));
-    }
-
-    [HttpPost("subscriptions/generate")]
-    public async Task<IActionResult> GenerateSubscriptions(GenerateSubscriptionsRequest req)
-    {
-        var billed = db.DriverSubscriptions.Where(s => s.BillingYear == req.Year && s.BillingMonth == req.Month).Select(s => s.DriverId);
-        var drivers = await db.Users
-            .Where(u => u.Role == UserRole.Driver && u.Status == AccountStatus.Active && !billed.Contains(u.Id))
-            .Select(u => u.Id)
-            .ToListAsync();
-        foreach (var driverId in drivers)
-        {
-            db.DriverSubscriptions.Add(new DriverSubscription { DriverId = driverId, BillingYear = req.Year, BillingMonth = req.Month, Amount = req.Amount });
-            db.Notify(driverId, $"Your GoSchool subscription of LKR {req.Amount} for {req.Year}-{req.Month:00} is due.");
-        }
-        await db.SaveChangesAsync();
-        return Ok(new { created = drivers.Count });
-    }
-
-    [HttpPost("subscriptions/{id:int}/mark-paid")]
-    public async Task<IActionResult> MarkSubscriptionPaid(int id)
-    {
-        var s = await db.DriverSubscriptions.FindAsync(id);
-        if (s is null) return NotFound();
-        if (s.Status == PaymentStatus.Completed) return Conflict(new { message = "Already paid" });
-
-        s.Status = PaymentStatus.Completed;
-        s.PaidAt = DateTime.UtcNow;
-        db.Notify(s.DriverId, $"Your GoSchool subscription for {s.BillingYear}-{s.BillingMonth:00} is marked as paid.");
-        await db.SaveChangesAsync();
-        return Ok(Dto.Subscription(s));
-    }
 }
-
-public record GenerateSubscriptionsRequest(
-    [Range(2024, 2100)] int Year,
-    [Range(1, 12)] int Month,
-    [Range(0, 1_000_000)] decimal Amount);

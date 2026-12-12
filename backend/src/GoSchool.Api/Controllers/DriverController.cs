@@ -17,9 +17,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
-        var (year, month) = BillingPeriod.Current();
         var u = await db.Users.Include(x => x.Vehicle).FirstAsync(x => x.Id == DriverId);
-        var sub = await db.DriverSubscriptions.FirstOrDefaultAsync(s => s.DriverId == DriverId && s.BillingYear == year && s.BillingMonth == month);
         return Ok(new
         {
             user = Dto.User(u),
@@ -27,7 +25,6 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
             bank = new { u.BankName, u.BankBranch, u.BankAccountNumber },
             acceptedSeats = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted),
             pendingRequests = await db.Applications.CountAsync(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Pending),
-            subscription = sub is null ? null : Dto.Subscription(sub),
             rating = Dto.Rating(await db.Reviews.Where(r => r.DriverId == DriverId).Select(r => r.Rating).ToListAsync()),
             tripRouteId = u.Vehicle?.TripRouteId,
         });
@@ -357,14 +354,6 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
             db.Notify(u.ParentId, $"Reminder: LKR {u.amount} for {u.student} on route {u.route} is due for {y}-{m:00}.");
         await db.SaveChangesAsync();
         return Ok(new { sent = unpaid.Count });
-    }
-
-    [HttpGet("subscriptions")]
-    public async Task<IActionResult> Subscriptions()
-    {
-        var subs = await db.DriverSubscriptions.Where(s => s.DriverId == DriverId)
-            .OrderByDescending(s => s.BillingYear).ThenByDescending(s => s.BillingMonth).ToListAsync();
-        return Ok(subs.Select(Dto.Subscription));
     }
 
     private static (int, int) Period(int? year, int? month) =>

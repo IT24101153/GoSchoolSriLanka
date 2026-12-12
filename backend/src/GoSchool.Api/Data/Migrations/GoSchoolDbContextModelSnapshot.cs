@@ -34,6 +34,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<DateTime>("AppliedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("PaymentDay")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("RespondedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -81,6 +84,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<decimal>("PricePerMonth")
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<int>("PricingType")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DriverId");
@@ -99,24 +105,38 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(10,2)");
 
-                    b.Property<int>("BillingMonth")
-                        .HasColumnType("integer");
+                    b.Property<DateOnly?>("CoversFrom")
+                        .HasColumnType("date");
 
-                    b.Property<int>("BillingYear")
-                        .HasColumnType("integer");
+                    b.Property<DateOnly?>("CoversTo")
+                        .HasColumnType("date");
 
                     b.Property<int>("DriverId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InvoiceKey")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Method")
                         .HasColumnType("integer");
 
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("SlipImageUrl")
+                        .HasColumnType("text");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("DriverId", "BillingYear", "BillingMonth")
+                    b.HasIndex("DriverId");
+
+                    b.HasIndex("InvoiceKey")
                         .IsUnique();
 
                     b.ToTable("DriverSubscriptions");
@@ -170,6 +190,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<int>("BillingYear")
                         .HasColumnType("integer");
 
+                    b.Property<string>("InvoiceKey")
+                        .HasColumnType("text");
+
                     b.Property<int>("Method")
                         .HasColumnType("integer");
 
@@ -183,6 +206,9 @@ namespace GoSchool.Api.Data.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InvoiceKey")
+                        .IsUnique();
 
                     b.HasIndex("ApplicationId", "BillingYear", "BillingMonth")
                         .IsUnique();
@@ -287,6 +313,35 @@ namespace GoSchool.Api.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Sessions");
+                });
+
+            modelBuilder.Entity("GoSchool.Api.Models.Settings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BankDetails")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("SubscriptionPrice")
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Settings");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            SubscriptionPrice = 1500m
+                        });
                 });
 
             modelBuilder.Entity("GoSchool.Api.Models.Student", b =>
@@ -397,6 +452,9 @@ namespace GoSchool.Api.Data.Migrations
                     b.Property<double?>("HomeLongitude")
                         .HasColumnType("double precision");
 
+                    b.Property<DateOnly?>("PaidUntil")
+                        .HasColumnType("date");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");
@@ -419,6 +477,9 @@ namespace GoSchool.Api.Data.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

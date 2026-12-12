@@ -16,4 +16,7 @@ public class Payment
     public string? SlipImageUrl { get; set; }
 
     public DateTime? PaidAt { get; set; }
+
+    // Set when the payment is completed: the private part of its invoice link.
+    public string? InvoiceKey { get; set; }
 }

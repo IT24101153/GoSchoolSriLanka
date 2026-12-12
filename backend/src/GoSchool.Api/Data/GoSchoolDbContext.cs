@@ -17,6 +17,7 @@ public class GoSchoolDbContext(DbContextOptions<GoSchoolDbContext> options) : Db
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<TripEvent> TripEvents => Set<TripEvent>();
+    public DbSet<Settings> Settings => Set<Settings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,9 +97,9 @@ public class GoSchoolDbContext(DbContextOptions<GoSchoolDbContext> options) : Db
             .WithMany(u => u.Subscriptions)
             .HasForeignKey(s => s.DriverId);
 
-        modelBuilder.Entity<DriverSubscription>()
-            .HasIndex(s => new { s.DriverId, s.BillingYear, s.BillingMonth })
-            .IsUnique();
+        modelBuilder.Entity<DriverSubscription>().HasIndex(s => s.InvoiceKey).IsUnique();
+        modelBuilder.Entity<Payment>().HasIndex(p => p.InvoiceKey).IsUnique();
+        modelBuilder.Entity<Settings>().HasData(new Settings { Id = 1 });
 
         modelBuilder.Entity<Notification>()
             .HasOne(n => n.User)

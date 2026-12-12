@@ -11,6 +11,7 @@ public class DriverRoute
 
     public decimal PricePerDay { get; set; }
     public decimal PricePerMonth { get; set; }
+    public PricingType PricingType { get; set; } = PricingType.Monthly;
 
     public ICollection<RouteStop> Stops { get; set; } = new List<RouteStop>();
     public ICollection<Application> Applications { get; set; } = new List<Application>();

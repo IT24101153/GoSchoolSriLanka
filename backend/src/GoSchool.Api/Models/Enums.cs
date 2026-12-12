@@ -28,6 +28,12 @@ public enum PaymentMethod
     Bank
 }
 
+public enum PricingType
+{
+    Monthly,
+    Daily
+}
+
 public enum PaymentStatus
 {
     Pending,

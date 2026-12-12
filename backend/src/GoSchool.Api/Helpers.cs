@@ -24,11 +24,67 @@ public static class BillingPeriod
 
     public static string LocalTime(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, Colombo).ToString("HH:mm");
 
-    public static string SubscriptionStatus(DriverSubscription s)
+    public static DateTime ToColombo(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, Colombo);
+
+    public static DateTime ToUtc(DateTime colombo) => TimeZoneInfo.ConvertTimeToUtc(colombo, Colombo);
+}
+
+public record SubscriptionState(string Status, DateOnly? PaidUntil, int? DaysOverdue);
+
+/// The date and money rules for drivers' subscriptions and parents' fees. Checked by backend/checks.cs.
+public static class Billing
+{
+    public const int SubscriptionDays = 30;
+
+    public static DateOnly Today() => DateOnly.FromDateTime(BillingPeriod.ToColombo(DateTime.UtcNow));
+
+    /// The 30 days an approved payment covers: from the day after the old cover, so time used while late is paid for,
+    /// or from the approval day for a first payment or a driver who could not use the app while suspended.
+    public static (DateOnly From, DateOnly To) NextCover(DateOnly? paidUntil, bool restart, DateOnly approvedOn)
     {
-        if (s.Status == PaymentStatus.Completed) return "Completed";
-        return (s.BillingYear, s.BillingMonth).CompareTo(Current()) < 0 ? "Overdue" : "Pending";
+        var from = paidUntil is null || restart ? approvedOn : paidUntil.Value.AddDays(1);
+        return (from, from.AddDays(SubscriptionDays - 1));
     }
+
+    public static SubscriptionState State(User driver, DateOnly today)
+    {
+        var overdue = driver.PaidUntil is { } until && until < today ? today.DayNumber - until.DayNumber : (int?)null;
+        var status = driver.Status == AccountStatus.Suspended ? "Suspended"
+            : driver.PaidUntil is { } paid && paid >= today ? "Active"
+            : "NotActive";
+        return new SubscriptionState(status, driver.PaidUntil, overdue);
+    }
+
+    /// The day a seat's monthly fee falls due: the day it was accepted, in Colombo, so every month has it.
+    public static int PaymentDay(DateTime acceptedUtc) => Math.Min(BillingPeriod.ToColombo(acceptedUtc).Day, 28);
+
+    /// A month's fee is due on the payment day of the following month.
+    public static DateOnly DueOn(int year, int month, int paymentDay) => new DateOnly(year, month, paymentDay).AddMonths(1);
+
+    public static decimal Fee(DriverRoute route, int daysRidden) =>
+        route.PricingType == PricingType.Daily ? route.PricePerDay * daysRidden : route.PricePerMonth;
+
+    /// The calendar month in Colombo, as UTC bounds: [start, end).
+    public static (DateTime StartUtc, DateTime EndUtc) MonthUtc(int year, int month)
+    {
+        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        return (BillingPeriod.ToUtc(start), BillingPeriod.ToUtc(start.AddMonths(1)));
+    }
+
+    public static int DaysRidden(IEnumerable<DateTime> pickedUpUtc) =>
+        pickedUpUtc.Select(t => BillingPeriod.ToColombo(t).Date).Distinct().Count();
+
+    /// The number as WhatsApp links want it: digits with Sri Lanka's 94 in front of a local number.
+    public static string WhatsApp(string? number)
+    {
+        var digits = new string((number ?? "").Where(char.IsAsciiDigit).ToArray());
+        if (digits.StartsWith('0')) return "94" + digits[1..];
+        if (digits.Length == 9 && digits.StartsWith('7')) return "94" + digits;
+        return digits;
+    }
+
+    /// 128 random bits: an invoice link nobody can guess.
+    public static string InvoiceKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 }
 
 public static class Geo
@@ -86,12 +142,6 @@ public static class Dto
     {
         r.Id, r.Name, r.PricePerDay, r.PricePerMonth,
         stops = r.Stops.OrderBy(s => s.Sequence).Select(Stop),
-    };
-
-    public static object Subscription(DriverSubscription s) => new
-    {
-        s.Id, s.DriverId, s.BillingYear, s.BillingMonth, s.Amount, s.PaidAt,
-        status = BillingPeriod.SubscriptionStatus(s),
     };
 
     public static object Payment(Payment p) => new

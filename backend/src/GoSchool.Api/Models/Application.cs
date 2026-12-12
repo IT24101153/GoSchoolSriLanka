@@ -17,5 +17,8 @@ public class Application
     public DateTime AppliedAt { get; set; } = DateTime.UtcNow;
     public DateTime? RespondedAt { get; set; }
 
+    // Day of the month, 1 to 28, on which last month's fee is due.
+    public int PaymentDay { get; set; } = 1;
+
     public ICollection<Payment> Payments { get; set; } = new List<Payment>();
 }

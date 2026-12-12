@@ -8,6 +8,7 @@ public class User
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public string PhoneNumber { get; set; } = string.Empty;
+    public string? WhatsAppNumber { get; set; } // empty means the phone number is the WhatsApp number
     public AccountStatus Status { get; set; } = AccountStatus.Active;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -28,6 +29,9 @@ public class User
     public string? BankName { get; set; }
     public string? BankBranch { get; set; }
     public string? BankAccountNumber { get; set; }
+
+    // Driver-only: last day covered by an approved GoSchool subscription payment
+    public DateOnly? PaidUntil { get; set; }
 
     public Vehicle? Vehicle { get; set; }
     public ICollection<Student> Students { get; set; } = new List<Student>();
