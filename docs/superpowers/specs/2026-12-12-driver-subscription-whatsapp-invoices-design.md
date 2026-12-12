@@ -64,7 +64,7 @@ The owner handed the how to Claude; the first was chosen for the reasons above.
   - *Not paid*: no paid month yet; a newly approved driver starts here.
 - **Overdue or not paid changes nothing about access.** Only "Cancel membership" does.
 - **Statuses apply only to approved drivers.** A driver whose account is still waiting for approval, or was rejected, has no subscription status and cannot pay. (Claude's call.)
-- **Cancel membership** suspends the driver, with the existing suspend behaviour: they cannot log in and their routes leave parents' search. It also clears "Paid until". Reactivating, through the existing User access page, brings them back as *Not paid*.
+- **Cancel membership** suspends the driver, with the existing suspend behaviour: they cannot log in and their routes leave parents' search. It also clears "Paid until". Reactivating, through the existing User access page, brings them back as *Not paid*. As with today's suspend, parents whose children ride with that driver are not told and keep their seats. (Unchanged behaviour, noted so it is a choice.)
 - **Reject a slip.** The admin can reject a submitted payment. The driver is notified and can submit again. A rejected payment is deleted, not kept.
 - **One payment waiting at a time.** A driver cannot submit a second payment while one is waiting for approval.
 - **Cash to GoSchool.** The admin can still record a payment by hand, with no slip. It counts as approved straight away.
