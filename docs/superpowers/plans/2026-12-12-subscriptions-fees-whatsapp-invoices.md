@@ -163,7 +163,7 @@
   The smoke test's `call` helper adds the base URL with `/api`, so fetch the invoice with `urllib` on `BASE[:-4] + invoiceUrl`.
 - [ ] **Step 2: Run it** with the API running on a fresh local database: `python3 -I backend/smoke.py`. Expected: it fails at the first new subscription call.
 - [ ] **Step 3: Implement the endpoints, the filter, the DTO fields and the invoice page.** The page is one C# raw string built with `HtmlEncoder.Default.Encode` on every value from the database. It includes the logo `<img src="/logo.png">`, the A4 `@media print` rules, and a print button with `onclick="print()"` that is hidden in print.
-- [ ] **Step 4: Run `python3 -I backend/smoke.py` and `dotnet run checks.cs`.** Expected: `smoke test passed` (the script's final print) and `all checks passed`.
+- [ ] **Step 4: Run `python3 -I backend/smoke.py` and `dotnet run checks.cs`.** Expected: `SMOKE OK (<run id>)` and `all checks passed`.
 - [ ] **Step 5: Commit.** `git commit -m "API: 30-day subscriptions, suspended drivers, settings, WhatsApp numbers, invoices"`
 
 ### Task 3: API for parent fees: pricing type, payment day, computed fees and reminders
