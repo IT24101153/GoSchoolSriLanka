@@ -136,17 +136,18 @@ class ProfileHeader extends StatelessWidget {
       );
 }
 
+/// The GoSchool mark on a white tile: its "GO" is cut out of the blue, so it needs white behind it.
 class Logo extends StatelessWidget {
-  const Logo({super.key, this.size = 44, this.onBlue = false});
+  const Logo({super.key, this.size = 44});
   final double size;
-  final bool onBlue;
 
   @override
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: onBlue ? Colors.white : brand, borderRadius: BorderRadius.circular(size * 0.28)),
-        child: Icon(Icons.airport_shuttle_rounded, size: size * 0.6, color: onBlue ? brand : van),
+        padding: EdgeInsets.all(size * 0.16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(size * 0.28)),
+        child: Image.asset('assets/logo.png', semanticLabel: 'GoSchool'),
       );
 }
 
@@ -215,7 +216,7 @@ class LanguageScreen extends StatelessWidget {
                   constraints: const BoxConstraints(maxWidth: 420),
                   child: Column(
                     children: [
-                      const Logo(size: 76, onBlue: true),
+                      const Logo(size: 76),
                       const SizedBox(height: 16),
                       Text('GoSchool', style: context.text.headlineMedium!.copyWith(color: Colors.white)),
                       const SizedBox(height: 28),

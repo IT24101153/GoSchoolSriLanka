@@ -43,7 +43,7 @@ export function Logo() {
   return (
     <Link to="/" className="logo">
       <span>
-        <Icon name="van" size={24} />
+        <img src="/favicon.png" width={24} height={24} alt="" />
       </span>
       GoSchool
     </Link>

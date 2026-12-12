@@ -202,8 +202,7 @@ main:focus {
   width: 2.25rem;
   aspect-ratio: 1;
   border-radius: 0.75rem;
-  background: var(--van);
-  color: var(--ink);
+  background: #fff; /* the logo's "GO" is cut out of the blue, so it needs white behind it */
 }
 
 .top {
