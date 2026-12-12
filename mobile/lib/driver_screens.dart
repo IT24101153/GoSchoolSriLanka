@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'auth_screens.dart';
 import 'map_screens.dart';
+import 'subscription_screens.dart';
 import 'widgets.dart';
 
 class DriverHome extends StatelessWidget {
@@ -43,8 +44,21 @@ class _TodayTab extends StatelessWidget {
           final requests = me['pendingRequests'] as int;
           final hasStops = routes.any((r) => (r['stops'] as List).isNotEmpty);
           final hasBank = '${me['bank']['bankAccountNumber'] ?? ''}'.isNotEmpty;
+          final late = me['subscription']?['daysOverdue'] as int?;
           return PageList(
             children: [
+              if (me['subscription']?['status'] == 'NotActive')
+                Panel(
+                  padding: EdgeInsets.zero,
+                  onTap: () => _payGoSchool(context),
+                  child: Notice(
+                    tone: Tone.bad,
+                    icon: Icons.error_rounded,
+                    title: tr('Pay your GoSchool subscription'),
+                    body: late == null ? tr('Tap to pay') : tr('{n} days late. Tap to pay.', {'n': late}),
+                    action: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ),
               if (current != null) _TripBanner(route: current, riders: trip['students']),
               if (requests > 0)
                 Panel(
@@ -88,6 +102,11 @@ class _TodayTab extends StatelessWidget {
           );
         },
       );
+}
+
+Future<void> _payGoSchool(BuildContext context) async {
+  final data = await run(context, () => api.get('/driver/subscription'));
+  if (data != null && context.mounted) await open(context, SubscriptionPayScreen(data: data));
 }
 
 /// The trip under way, as the first thing on the screen.
@@ -392,6 +411,7 @@ class _RouteFormState extends State<RouteForm> {
   late final _name = TextEditingController(text: widget.route?['name'] ?? '');
   late final _day = TextEditingController(text: _plain(widget.route?['pricePerDay']));
   late final _month = TextEditingController(text: _plain(widget.route?['pricePerMonth']));
+  late String _pricing = widget.route?['pricingType'] ?? 'Monthly';
 
   /// 800.0 -> "800", so the price opens the way the driver typed it.
   static String _plain(num? price) => price == null ? '' : (price == price.roundToDouble() ? '${price.round()}' : '$price');
@@ -402,6 +422,7 @@ class _RouteFormState extends State<RouteForm> {
       'name': _name.text.trim(),
       'pricePerDay': parseNum(tr('Price a day (LKR)'), _day.text),
       'pricePerMonth': parseNum(tr('Price a month (LKR)'), _month.text),
+      'pricingType': _pricing,
     };
     final saved = await run(context, () => route == null ? api.post('/driver/routes', body) : api.put('/driver/routes/${route['id']}', body));
     if (saved == null || !mounted) return;
@@ -420,6 +441,25 @@ class _RouteFormState extends State<RouteForm> {
           field(_name, tr('Route name'), capitals: TextCapitalization.words),
           field(_month, tr('Price a month (LKR)'), keyboard: TextInputType.number, check: isNumber),
           field(_day, tr('Price a day (LKR)'), keyboard: TextInputType.number, check: isNumber),
+          Labelled(
+            tr('How do parents pay?'),
+            child: Column(
+              children: [
+                Choice(
+                  selected: _pricing == 'Monthly',
+                  onTap: () => setState(() => _pricing = 'Monthly'),
+                  title: tr('Monthly'),
+                  detail: tr('The price a month, every month'),
+                ),
+                Choice(
+                  selected: _pricing == 'Daily',
+                  onTap: () => setState(() => _pricing = 'Daily'),
+                  title: tr('By the day'),
+                  detail: tr('The price a day for each day the child rode'),
+                ),
+              ],
+            ),
+          ),
         ],
       );
 }
@@ -583,7 +623,7 @@ class _SeatCard extends StatelessWidget {
             PersonRow(
               name: seat['student']['name'],
               detail: Text(seat['student']['school']),
-              trailing: CallButton(name: seat['parent']['fullName'], phone: seat['parent']['phoneNumber']),
+              trailing: ContactButtons(name: seat['parent']['fullName'], phone: seat['parent']['phoneNumber'], whatsApp: seat['parent']['whatsApp']),
             ),
             const SizedBox(height: 14),
             Fact(Icons.schedule_rounded, tr('Pickup at {time}', {'time': hhmm(seat['stop']['arrivalTime'])})),
@@ -620,8 +660,35 @@ class _PaymentsTabState extends State<_PaymentsTab> {
   Map<String, int> get _period => {'billingYear': _month.year, 'billingMonth': _month.month};
 
   Future<void> _remind() async {
-    final result = await run(context, () => api.post('/driver/reminders', _period));
+    final result = await run(context, () => api.post('/driver/reminders'));
     if (result != null && mounted) showMessage(context, tr('Reminders sent: {n}', {'n': result['sent']}));
+  }
+
+  Future<void> _changeDay(Map item) async {
+    final day = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('Which day of the month does {child} pay?', {'child': item['student']})),
+        content: SingleChildScrollView(
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (var d = 1; d <= 28; d++)
+                SizedBox.square(
+                  dimension: 48,
+                  child: d == item['paymentDay']
+                      ? FilledButton(style: FilledButton.styleFrom(padding: EdgeInsets.zero), onPressed: () => Navigator.pop(context, d), child: Text('$d'))
+                      : TextButton(style: TextButton.styleFrom(padding: EdgeInsets.zero), onPressed: () => Navigator.pop(context, d), child: Text('$d')),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel')))],
+      ),
+    );
+    if (day == null || day == item['paymentDay'] || !mounted) return;
+    await run(context, () => api.put('/driver/applications/${item['applicationId']}/payment-day', {'paymentDay': day}));
   }
 
   Future<void> _cash(Map item) async {
@@ -636,18 +703,18 @@ class _PaymentsTabState extends State<_PaymentsTab> {
 
   Widget _card(BuildContext context, Map item) {
     final payment = item['payment'] as Map?;
+    final fee = item['fee'] as Map;
     final slip = payment?['slipImageUrl'] as String?;
-    final detail = payment == null
-        ? tr('Not paid yet')
-        : (payment['method'] == 'Bank' ? tr('Bank transfer') : tr('Cash'));
+    final parent = item['parent'] as Map;
+    final detail = payment == null ? feeWhen(context, fee) : (payment['method'] == 'Bank' ? tr('Bank transfer') : tr('Cash'));
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PersonRow(
             name: item['student'],
-            detail: Text(tr('Parent: {name}', {'name': item['parent']['fullName']})),
-            trailing: CallButton(name: item['parent']['fullName'], phone: item['parent']['phoneNumber']),
+            detail: Text(tr('Parent: {name}', {'name': parent['fullName']})),
+            trailing: ContactButtons(name: parent['fullName'], phone: parent['phoneNumber'], whatsApp: parent['whatsApp']),
           ),
           const SizedBox(height: 12),
           Row(
@@ -657,13 +724,27 @@ class _PaymentsTabState extends State<_PaymentsTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(money(payment?['amount'] ?? item['amountDue']), style: context.text.titleLarge),
+                    if (fee['days'] != null) Text(daysTimesPrice(fee, item['pricePerDay']), style: context.text.bodyMedium!.copyWith(color: muted)),
                     Text(detail, style: context.text.bodyMedium!.copyWith(color: muted)),
                   ],
                 ),
               ),
-              if (payment?['status'] == 'Completed') Pill.status('Completed'),
+              const SizedBox(width: 8),
+              Flexible(child: Align(alignment: Alignment.centerRight, heightFactor: 1, child: Pill.status(fee['status']))),
             ],
           ),
+          Row(
+            children: [
+              Expanded(child: Text(tr('Pays on day {n} of the month', {'n': item['paymentDay']}), style: context.text.bodyMedium!.copyWith(color: muted))),
+              TextButton(onPressed: () => _changeDay(item), child: Text(tr('Change'))),
+            ],
+          ),
+          if (payment?['invoiceUrl'] != null)
+            OutlinedButton.icon(
+              onPressed: () => openInvoice(context, payment!['invoiceUrl']),
+              icon: const Icon(Icons.receipt_long_rounded),
+              label: Text(tr('Invoice')),
+            ),
           if (payment?['status'] == 'Pending') ...[
             if (slip != null)
               Padding(
@@ -684,7 +765,7 @@ class _PaymentsTabState extends State<_PaymentsTab> {
               label: tr('Confirm payment'),
               onPressed: () => run(context, () => api.post('/driver/payments/${payment!['id']}/confirm')),
             ),
-          ] else if (payment == null) ...[
+          ] else if (payment == null && fee['status'] != 'Counting') ...[
             const SizedBox(height: 14),
             BusyButton(outlined: true, icon: Icons.payments_outlined, label: tr('I got the cash'), onPressed: () => _cash(item)),
           ],
@@ -729,15 +810,13 @@ class _PaymentsTabState extends State<_PaymentsTab> {
                           LinearProgressIndicator(value: due == 0 ? 0 : collected / due, minHeight: 10, borderRadius: BorderRadius.circular(5)),
                           const SizedBox(height: 8),
                           Text(tr('of {total} this month', {'total': money(due)}), style: context.text.bodyMedium!.copyWith(color: muted)),
-                          if (groups[0].$2.isNotEmpty || groups[1].$2.isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            BusyButton(
-                              outlined: true,
-                              onPressed: _remind,
-                              icon: Icons.notifications_active_outlined,
-                              label: tr('Remind parents who have not paid'),
-                            ),
-                          ],
+                          const SizedBox(height: 14),
+                          BusyButton(
+                            outlined: true,
+                            onPressed: _remind,
+                            icon: Icons.notifications_active_outlined,
+                            label: tr('Remind parents who are late'),
+                          ),
                         ],
                       ),
                     ),
@@ -781,9 +860,9 @@ class _ProfileTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Loader<List>(
-        load: () => Future.wait([api.get('/driver/me'), api.get('/driver/subscriptions')]),
+        load: () => Future.wait([api.get('/driver/me'), api.get('/driver/subscription')]),
         builder: (context, data) {
-          final [me as Map, subscriptions as List] = data;
+          final [me as Map, subscription as Map] = data;
           final vehicle = me['vehicle'] as Map?;
           final bank = me['bank'] as Map;
           final account = '${bank['bankAccountNumber'] ?? ''}';
@@ -823,37 +902,7 @@ class _ProfileTab extends StatelessWidget {
                   ),
                 ],
               ),
-              SectionTitle(tr('GoSchool subscription')),
-              TileGroup(
-                tiles: [
-                  if (subscriptions.isEmpty) ListTile(title: Text(tr('Nothing to pay yet'))),
-                  for (final s in subscriptions)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(monthName(context, s['billingYear'], s['billingMonth']), style: context.text.titleMedium),
-                                Text(money(s['amount']), style: context.text.bodyMedium!.copyWith(color: muted)),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              heightFactor: 1,
-                              child: s['status'] == 'Pending' ? Pill(Tone.wait, Icons.schedule_rounded, tr('Not paid yet')) : Pill.status(s['status']),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+              SubscriptionSection(data: subscription),
               ...accountSection(context, me['user']),
             ],
           );
@@ -1101,7 +1150,11 @@ class _RiderCard extends StatelessWidget {
               Person(rider['student']),
               const SizedBox(width: 12),
               Expanded(child: Text(rider['student'], style: context.text.titleLarge)),
-              CallButton(name: tr('parent of {child}', {'child': rider['student']}), phone: rider['parentPhone']),
+              ContactButtons(
+                name: tr('parent of {child}', {'child': rider['student']}),
+                phone: rider['parentPhone'],
+                whatsApp: rider['parentWhatsApp'],
+              ),
             ],
           ),
           const SizedBox(height: 14),

@@ -49,8 +49,9 @@ void main() {
     expect(server.sent, isEmpty);
   });
 
-  testWidgets('a parent pays this month in cash', (tester) async {
-    final server = await show(tester, PayScreen(seat: seat(1, 1, 'Nethmi Perera', 'Accepted')));
+  testWidgets('a parent pays a late month in cash', (tester) async {
+    final owed = fee('Overdue');
+    final server = await show(tester, PayScreen(seat: seat(1, 1, 'Nethmi Perera', 'Accepted'), fee: owed));
     await tester.tap(find.text('Send to the driver'));
     await tester.pump(const Duration(milliseconds: 800));
     expect(find.text('Add a photo of the bank slip first.'), findsOneWidget);
@@ -61,8 +62,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Send to the driver'));
     await tester.pump();
-    final now = DateTime.now();
-    expect(server.sent.single, startsWith('POST /parent/payments {"applicationId":1,"billingYear":${now.year},"billingMonth":${now.month},"method":"Cash"'));
+    expect(server.sent.single, startsWith('POST /parent/payments {"applicationId":1,"billingYear":${owed['year']},"billingMonth":${owed['month']},"method":"Cash"'));
   });
 
   testWidgets('the trip screen offers each child\'s next step', (tester) async {

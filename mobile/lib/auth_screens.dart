@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'driver_screens.dart';
 import 'map_screens.dart';
 import 'parent_screens.dart';
+import 'subscription_screens.dart';
 import 'widgets.dart';
 
 void _replaceAll(BuildContext context, Widget screen) =>
@@ -17,7 +18,11 @@ Future<void> enterApp(BuildContext context, Map user) async {
   userName.value = user['fullName'];
   Widget home;
   if (user['role'] == 'Driver') {
-    home = user['status'] == 'Active' ? const DriverHome() : const PendingScreen();
+    home = switch (user['status']) {
+      'Active' => const DriverHome(),
+      'Suspended' => const SuspendedScreen(),
+      _ => const PendingScreen(),
+    };
   } else if (user['role'] == 'Parent') {
     home = const ParentHome();
   } else {
@@ -704,6 +709,7 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late final _name = TextEditingController(text: widget.user['fullName']);
   late final _phone = TextEditingController(text: widget.user['phoneNumber']);
+  late final _whatsApp = TextEditingController(text: widget.user['whatsAppNumber'] ?? '');
   late final _address = TextEditingController(text: widget.home?['homeAddress'] ?? '');
   late LatLng? _home = latLngOf(widget.home?['homeLatitude'], widget.home?['homeLongitude']);
 
@@ -711,6 +717,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final saved = await run(context, () => api.put('/auth/profile', {
           'fullName': _name.text.trim(),
           'phoneNumber': _phone.text.trim(),
+          'whatsAppNumber': _whatsApp.text.trim(),
           if (widget.home != null) ...{
             'homeAddress': _address.text.trim(),
             'homeLatitude': _home!.latitude,
@@ -731,6 +738,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         children: [
           field(_name, tr('Full name'), capitals: TextCapitalization.words, autofill: const [AutofillHints.name]),
           field(_phone, tr('Phone number'), keyboard: TextInputType.phone, autofill: const [AutofillHints.telephoneNumber]),
+          field(_whatsApp, tr('WhatsApp number'), keyboard: TextInputType.phone, optional: true, hint: tr('Leave empty to use your phone number')),
           if (widget.home != null) ...[
             field(_address, tr('Home address'), capitals: TextCapitalization.words),
             LocationField(label: tr('Home on the map'), value: _home, onChanged: (p) => setState(() => _home = p)),

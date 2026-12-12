@@ -32,16 +32,6 @@ void _findVan(BuildContext context, String school) {
   HomeShell.go(context, 1);
 }
 
-/// This month's payment for a seat, if one was sent.
-Map? _paymentThisMonth(List payments, Map seat) {
-  final now = DateTime.now();
-  for (final row in payments) {
-    final p = row['payment'];
-    if (p['applicationId'] == seat['id'] && p['billingYear'] == now.year && p['billingMonth'] == now.month) return p;
-  }
-  return null;
-}
-
 Pill _paymentPill(Map? payment) => switch (payment?['status']) {
       null => Pill(Tone.wait, Icons.schedule_rounded, tr('Not paid yet')),
       'Pending' => Pill(Tone.wait, Icons.schedule_rounded, tr('Waiting')),
@@ -50,19 +40,20 @@ Pill _paymentPill(Map? payment) => switch (payment?['status']) {
 
 /// A child with their seat, today's ride and this month's payment; any of the last three can be missing.
 class Child {
-  Child(this.student, this.seat, this.ride, this.payment);
+  Child(this.student, this.seat, this.ride);
   final Map student;
   final Map? seat;
   final Map? ride;
-  final Map? payment;
 
   bool get hasSeat => seat?['status'] == 'Accepted';
+
+  /// The oldest fee that can be paid now; a daily route's current month is still being counted.
+  Map? get feeToPay => (seat?['fees'] as List? ?? const []).where((f) => f['status'] == 'Due' || f['status'] == 'Overdue').firstOrNull;
   String get firstName => (student['name'] as String).split(' ').first;
 }
 
 Future<List<Child>> loadChildren() async {
-  final [students as List, seats as List, payments as List] =
-      await Future.wait([api.get('/parent/students'), api.get('/parent/applications'), api.get('/parent/payments')]);
+  final [students as List, seats as List] = await Future.wait([api.get('/parent/students'), api.get('/parent/applications')]);
   return Future.wait(students.map((s) async {
     // Newest first, and a live request or seat matters more than an old refusal.
     final mine = seats.where((a) => a['student']['id'] == s['id']);
@@ -72,7 +63,6 @@ Future<List<Child>> loadChildren() async {
       s,
       seat,
       accepted ? await api.get('/parent/applications/${seat!['id']}/tracking') : null,
-      accepted ? _paymentThisMonth(payments, seat!) : null,
     );
   }));
 }
@@ -136,9 +126,9 @@ class _ChildCard extends StatelessWidget {
             if (child.hasSeat) ...[
               const Divider(),
               Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 12), child: _DriverRow(child.seat!)),
-              if (child.payment == null) ...[
+              if (child.feeToPay != null) ...[
                 const Divider(),
-                Padding(padding: const EdgeInsets.fromLTRB(16, 6, 6, 6), child: _FeeRow(child.seat!)),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 6, 6, 6), child: _FeeRow(child.seat!, child.feeToPay!)),
               ],
             ],
           ],
@@ -239,32 +229,80 @@ class _DriverRow extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Align(alignment: Alignment.centerLeft, child: Plate(seat['vehicle']['registrationNumber'])),
               ),
-        trailing: CallButton(name: seat['driver']['fullName'], phone: seat['driver']['phoneNumber']),
+        trailing: ContactButtons(name: seat['driver']['fullName'], phone: seat['driver']['phoneNumber'], whatsApp: seat['driver']['whatsApp']),
       );
 }
 
 class _FeeRow extends StatelessWidget {
-  const _FeeRow(this.seat);
+  const _FeeRow(this.seat, this.fee);
   final Map seat;
+  final Map fee;
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final late = fee['status'] == 'Overdue';
     return Row(
       children: [
-        Icon(Icons.payments_rounded, color: Tone.wait.color),
+        Icon(late ? Icons.error_rounded : Icons.payments_rounded, color: (late ? Tone.bad : Tone.wait).color),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(tr('{month} fee to pay', {'month': monthName(context, now.year, now.month)}), style: context.text.bodyMedium),
-              Text(money(seat['route']['pricePerMonth']), style: context.text.titleSmall),
+              Text(tr('{month} fee to pay', {'month': monthName(context, fee['year'], fee['month'])}), style: context.text.bodyMedium),
+              Text(money(fee['amount']), style: context.text.titleSmall),
             ],
           ),
         ),
-        TextButton(onPressed: () => open(context, PayScreen(seat: seat)), child: Text(tr('Pay'))),
+        TextButton(onPressed: () => open(context, PayScreen(seat: seat, fee: fee)), child: Text(tr('Pay'))),
       ],
+    );
+  }
+}
+
+/// One month's van fee: how much, when it is due, and Pay once it can be paid.
+class FeeCard extends StatelessWidget {
+  const FeeCard({super.key, required this.seat, required this.fee, this.showChild = false});
+  final Map seat;
+  final Map fee;
+  final bool showChild;
+
+  @override
+  Widget build(BuildContext context) {
+    final payable = fee['status'] == 'Due' || fee['status'] == 'Overdue';
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showChild) ...[
+            PersonRow(name: seat['student']['name'], detail: Text(seat['driver']['fullName'])),
+            const SizedBox(height: 14),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(monthName(context, fee['year'], fee['month']), style: context.text.bodyMedium!.copyWith(color: muted)),
+                    Text(money(fee['amount']), style: context.text.titleLarge),
+                    if (fee['days'] != null)
+                      Text(daysTimesPrice(fee, seat['route']['pricePerDay']), style: context.text.bodyMedium!.copyWith(color: muted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: Align(alignment: Alignment.centerRight, heightFactor: 1, child: Pill.status(fee['status']))),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(feeWhen(context, fee), style: context.text.bodyMedium!.copyWith(color: muted)),
+          if (payable) ...[
+            const SizedBox(height: 14),
+            FilledButton(onPressed: () => open(context, PayScreen(seat: seat, fee: fee)), child: Text(tr('Pay'))),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -295,7 +333,6 @@ class ChildScreen extends StatelessWidget {
           load: () async => (await loadChildren()).firstWhere((c) => c.student['id'] == id),
           builder: (context, child) {
             final seat = child.seat;
-            final now = DateTime.now();
             return PageList(
               children: [
                 Panel(
@@ -330,38 +367,17 @@ class ChildScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  SectionTitle(tr('Monthly fee')),
-                  Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(monthName(context, now.year, now.month), style: context.text.bodyMedium!.copyWith(color: muted)),
-                                  Text(money(seat['route']['pricePerMonth']), style: context.text.titleLarge),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(child: Align(alignment: Alignment.centerRight, heightFactor: 1, child: _paymentPill(child.payment))),
-                          ],
-                        ),
-                        if (child.payment?['status'] == 'Pending')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(tr('The driver will confirm this payment.'), style: context.text.bodyMedium!.copyWith(color: muted)),
-                          ),
-                        const SizedBox(height: 14),
-                        child.payment == null
-                            ? FilledButton(onPressed: () => open(context, PayScreen(seat: seat)), child: Text(tr('Pay this month')))
-                            : OutlinedButton(onPressed: () => open(context, PayScreen(seat: seat)), child: Text(tr('Pay another month'))),
-                      ],
+                  SectionTitle(tr('Van fees')),
+                  if ((seat['fees'] as List).isEmpty)
+                    Panel(
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(tr('Nothing to pay now'), style: context.text.titleMedium)),
+                          Pill.status('Paid'),
+                        ],
+                      ),
                     ),
-                  ),
+                  for (final fee in seat['fees']) FeeCard(seat: seat, fee: fee),
                 ],
                 SectionTitle(tr('Details')),
                 TileGroup(
@@ -682,7 +698,7 @@ class _VanScreenState extends State<VanScreen> {
                 PersonRow(
                   name: driver['fullName'],
                   detail: Stars(card['rating']),
-                  trailing: CallButton(name: driver['fullName'], phone: driver['phoneNumber']),
+                  trailing: ContactButtons(name: driver['fullName'], phone: driver['phoneNumber'], whatsApp: driver['whatsApp']),
                 ),
                 const SizedBox(height: 14),
                 Wrap(
@@ -822,8 +838,12 @@ class _PaymentsTab extends StatelessWidget {
         load: () => Future.wait([api.get('/parent/applications'), api.get('/parent/payments')]),
         builder: (context, data) {
           final [seats as List, payments as List] = data;
-          final due = seats.where((a) => a['status'] == 'Accepted' && _paymentThisMonth(payments, a) == null);
-          final now = DateTime.now();
+          // A fee the parent already paid shows below, as a payment waiting for the driver.
+          final due = [
+            for (final seat in seats.where((a) => a['status'] == 'Accepted'))
+              for (final fee in seat['fees'] as List)
+                if (fee['status'] != 'Waiting') (seat, fee),
+          ];
           final months = <(int, int), List>{};
           for (final row in payments) {
             months.putIfAbsent((row['payment']['billingYear'], row['payment']['billingMonth']), () => []).add(row);
@@ -837,20 +857,7 @@ class _PaymentsTab extends StatelessWidget {
                   body: tr('Once your child has a seat, the monthly fee shows up here.'),
                 ),
               if (due.isNotEmpty) SectionTitle(tr('To pay')),
-              for (final seat in due)
-                Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      PersonRow(name: seat['student']['name'], detail: Text(seat['driver']['fullName'])),
-                      const SizedBox(height: 14),
-                      Text(monthName(context, now.year, now.month), style: context.text.bodyMedium!.copyWith(color: muted)),
-                      Text(money(seat['route']['pricePerMonth']), style: context.text.headlineMedium),
-                      const SizedBox(height: 14),
-                      FilledButton(onPressed: () => open(context, PayScreen(seat: seat)), child: Text(tr('Pay this month'))),
-                    ],
-                  ),
-                ),
+              for (final (seat, fee) in due) FeeCard(seat: seat, fee: fee, showChild: true),
               for (final MapEntry(key: (year, month), value: rows) in months.entries) ...[
                 SectionTitle(monthName(context, year, month)),
                 TileGroup(tiles: [for (final row in rows) _PaymentRow(row)]),
@@ -889,6 +896,8 @@ class _PaymentRow extends StatelessWidget {
                 Text(money(row['payment']['amount']), style: context.text.titleMedium),
                 const SizedBox(height: 4),
                 _paymentPill(row['payment']),
+                if (row['payment']['invoiceUrl'] != null)
+                  TextButton(onPressed: () => openInvoice(context, row['payment']['invoiceUrl']), child: Text(tr('Invoice'))),
               ],
             ),
           ],
@@ -934,15 +943,17 @@ class _BankDetails extends StatelessWidget {
 }
 
 class PayScreen extends StatefulWidget {
-  const PayScreen({super.key, required this.seat});
+  const PayScreen({super.key, required this.seat, required this.fee});
   final Map seat;
+
+  /// The month being paid, from the seat's fees.
+  final Map fee;
 
   @override
   State<PayScreen> createState() => _PayScreenState();
 }
 
 class _PayScreenState extends State<PayScreen> {
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   String _method = 'Bank';
   XFile? _slip;
   String? _slipUrl;
@@ -962,8 +973,8 @@ class _PayScreenState extends State<PayScreen> {
     if (_method == 'Bank' && _slipUrl == null) return showMessage(context, tr('Add a photo of the bank slip first.'), bad: true);
     final body = {
       'applicationId': widget.seat['id'],
-      'billingYear': _month.year,
-      'billingMonth': _month.month,
+      'billingYear': widget.fee['year'],
+      'billingMonth': widget.fee['month'],
       'method': _method,
       'slipImageUrl': _method == 'Bank' ? _slipUrl : null,
     };
@@ -986,9 +997,13 @@ class _PayScreenState extends State<PayScreen> {
                     style: context.text.bodyMedium!.copyWith(color: muted),
                   ),
                   const SizedBox(height: 4),
-                  Text(money(widget.seat['route']['pricePerMonth']), style: context.text.headlineMedium),
+                  Text(money(widget.fee['amount']), style: context.text.headlineMedium),
+                  if (widget.fee['days'] != null)
+                    Text(daysTimesPrice(widget.fee, widget.seat['route']['pricePerDay']), style: context.text.bodyMedium!.copyWith(color: muted)),
                   const SizedBox(height: 4),
-                  MonthStepper(month: _month, shift: (m) => setState(() => _month = DateTime(_month.year, _month.month + m))),
+                  Text(monthName(context, widget.fee['year'], widget.fee['month']), style: context.text.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(feeWhen(context, widget.fee), textAlign: TextAlign.center, style: context.text.bodyMedium!.copyWith(color: muted)),
                 ],
               ),
             ),

@@ -340,7 +340,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             PersonRow(
               name: seat['driver']['fullName'],
               detail: seat['vehicle'] == null ? null : Align(alignment: Alignment.centerLeft, child: Plate(seat['vehicle']['registrationNumber'])),
-              trailing: CallButton(name: seat['driver']['fullName'], phone: seat['driver']['phoneNumber']),
+              trailing: ContactButtons(name: seat['driver']['fullName'], phone: seat['driver']['phoneNumber'], whatsApp: seat['driver']['whatsApp']),
             ),
           ],
         ),

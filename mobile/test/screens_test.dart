@@ -10,6 +10,7 @@ import 'package:goschool_mobile/driver_screens.dart';
 import 'package:goschool_mobile/main.dart';
 import 'package:goschool_mobile/map_screens.dart';
 import 'package:goschool_mobile/parent_screens.dart';
+import 'package:goschool_mobile/subscription_screens.dart';
 import 'package:goschool_mobile/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,7 +39,8 @@ final screens = <(String, Map<String, Object?>, Widget, int)>[
   ('student-form', const {}, const StudentForm(), 0),
   ('van', parentAnswers(), const VanScreen(card: card), 0),
   ('request', parentAnswers(), const RequestScreen(card: card), 0),
-  ('pay', parentAnswers(), PayScreen(seat: seat(1, 1, 'Nethmi Perera', 'Accepted')), 0),
+  ('pay', parentAnswers(), PayScreen(seat: seat(1, 1, 'Nethmi Perera', 'Accepted'), fee: fee('Overdue')), 0),
+  ('pay-daily', parentAnswers(), PayScreen(seat: seat(2, 2, 'Kavindu Perera', 'Accepted'), fee: fee('Due', days: 12)), 0),
   ('rate', parentAnswers(), const RateScreen(driver: driver), 0),
   ('tracking', parentAnswers(), TrackingScreen(seat: seat(1, 1, 'Nethmi Perera', 'Accepted')), 0),
 
@@ -54,6 +56,9 @@ final screens = <(String, Map<String, Object?>, Widget, int)>[
   ('bank', const {}, BankScreen(bank: driver['bank']! as Map), 0),
   ('vehicle', const {}, const EditVehicleScreen(vehicle: vehicle), 0),
   ('photo', const {}, const PhotoScreen(title: 'Bank slip', url: 'https://example.com/slip.jpg'), 0),
+  ('suspended', driverAnswers(), const SuspendedScreen(), 0),
+  ('suspended-to-pay', {'/driver/subscription': {...subscriptionAnswer, 'waiting': null}}, const SuspendedScreen(), 0),
+  ('subscription-pay', const {}, SubscriptionPayScreen(data: {...subscriptionAnswer, 'waiting': null}), 0),
 ];
 
 /// The app's real fonts, or every letter would be a wide square and nothing would fit.

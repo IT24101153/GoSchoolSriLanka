@@ -238,18 +238,14 @@ const translations = <String, List<String>>{
   'Distances to vans are measured from here.': ['වෑන් රථවලට ඇති දුර මනින්නේ මෙතැන් සිටයි.', 'வேன்களுக்கான தூரம் இங்கிருந்து அளக்கப்படும்.'],
 
   // Paying
-  'Monthly fee': ['මාසික ගාස්තුව', 'மாதக் கட்டணம்'],
   '{month} fee to pay': ['{month} ගාස්තුව ගෙවිය යුතුයි', '{month} கட்டணம் செலுத்த வேண்டும்'],
   'Pay': ['ගෙවන්න', 'செலுத்து'],
-  'Pay this month': ['මෙම මාසයට ගෙවන්න', 'இந்த மாதத்திற்குச் செலுத்து'],
-  'Pay another month': ['වෙනත් මාසයකට ගෙවන්න', 'வேறு மாதத்திற்குச் செலுத்து'],
   'Pay the van fee': ['වෑන් ගාස්තුව ගෙවන්න', 'வேன் கட்டணம் செலுத்து'],
   'To pay': ['ගෙවිය යුතු', 'செலுத்த வேண்டியவை'],
   'No payments yet': ['තවම ගෙවීම් නැත', 'இன்னும் கட்டணங்கள் இல்லை'],
   'Once your child has a seat, the monthly fee shows up here.': ['දරුවාට ආසනයක් ලැබුණු පසු මාසික ගාස්තුව මෙහි පෙන්වයි.', 'பிள்ளைக்கு ஆசனம் கிடைத்ததும் மாதக் கட்டணம் இங்கே வரும்.'],
   'Bank transfer to {driver}': ['{driver} වෙත බැංකු මාරුව', '{driver} க்கு வங்கிப் பரிமாற்றம்'],
   'Cash to {driver}': ['{driver} වෙත අතින් මුදල්', '{driver} க்குப் பணம்'],
-  'The driver will confirm this payment.': ['රියදුරු මෙම ගෙවීම තහවුරු කරනු ඇත.', 'சாரதி இந்தக் கட்டணத்தை உறுதிப்படுத்துவார்.'],
   'The driver has not added bank details. Call them, or pay in cash.': [
     'රියදුරු බැංකු විස්තර එක් කර නැත. අමතා විමසන්න, නැතහොත් අතින් මුදල් ගෙවන්න.',
     'சாரதி வங்கி விவரங்களைச் சேர்க்கவில்லை. அழைத்துக் கேளுங்கள், அல்லது பணமாகக் கொடுங்கள்.',
@@ -352,7 +348,6 @@ const translations = <String, List<String>>{
 
   // Driver: money
   'of {total} this month': ['මෙම මාසයේ ලැබිය යුතු {total}න්', 'இந்த மாதம் பெற வேண்டிய {total} இல்'],
-  'Remind parents who have not paid': ['නොගෙවූ දෙමාපියන්ට මතක් කරන්න', 'செலுத்தாத பெற்றோருக்கு நினைவூட்டு'],
   'Reminders sent: {n}': ['යැවූ මතක් කිරීම්: {n}', 'அனுப்பிய நினைவூட்டல்கள்: {n}'],
   'Waiting for you to confirm': ['ඔබ තහවුරු කළ යුතු', 'நீங்கள் உறுதிப்படுத்த வேண்டியவை'],
   'Confirm payment': ['ගෙවීම තහවුරු කරන්න', 'கட்டணத்தை உறுதிப்படுத்து'],
@@ -368,8 +363,62 @@ const translations = <String, List<String>>{
   'My van': ['මගේ වෑන් රථය', 'என் வேன்'],
   '{n} seats': ['ආසන {n}', '{n} ஆசனங்கள்'],
   'GoSchool subscription': ['GoSchool දායක ගාස්තුව', 'GoSchool சந்தா'],
-  'Nothing to pay yet': ['තවම ගෙවීමට කිසිවක් නැත', 'இன்னும் செலுத்த எதுவும் இல்லை'],
   'Bank details saved': ['බැංකු විස්තර සුරකින ලදී', 'வங்கி விவரங்கள் சேமிக்கப்பட்டன'],
+  // GoSchool subscription, fees by due date, WhatsApp and invoices
+  'WhatsApp number': ['WhatsApp අංකය', 'WhatsApp எண்'],
+  'Leave empty to use your phone number': ['ඔබේ දුරකථන අංකය භාවිතා කිරීමට හිස්ව තබන්න', 'உங்கள் தொலைபேசி எண்ணைப் பயன்படுத்த காலியாக விடுங்கள்'],
+  'WhatsApp {name}': ['{name} වෙත WhatsApp කරන්න', '{name} க்கு WhatsApp செய்யுங்கள்'],
+  'WhatsApp GoSchool': ['GoSchool වෙත WhatsApp කරන්න', 'GoSchool க்கு WhatsApp செய்யுங்கள்'],
+  'Invoice': ['ඉන්වොයිසිය', 'விலைப்பட்டியல்'],
+  'Change': ['වෙනස් කරන්න', 'மாற்று'],
+  'Pay your GoSchool subscription': ['ඔබේ GoSchool දායක ගාස්තුව ගෙවන්න', 'உங்கள் GoSchool சந்தாவைச் செலுத்துங்கள்'],
+  'Tap to pay': ['ගෙවීමට තට්ටු කරන්න', 'செலுத்த தட்டவும்'],
+  '{n} days late. Tap to pay.': ['දින {n}ක් ප්‍රමාදයි. ගෙවීමට තට්ටු කරන්න.', '{n} நாட்கள் தாமதம். செலுத்த தட்டவும்.'],
+  'Paid until {date}': ['{date} දක්වා ගෙවා ඇත', '{date} வரை செலுத்தப்பட்டது'],
+  'Overdue {n} days': ['දින {n}ක් ප්‍රමාදයි', '{n} நாட்கள் தாமதம்'],
+  'Not paid': ['ගෙවා නැත', 'செலுத்தவில்லை'],
+  'Hello GoSchool, I am paying my subscription of {price}.': [
+    'ආයුබෝවන් GoSchool, මම මගේ {price} දායක ගාස්තුව ගෙවමි.',
+    'வணக்கம் GoSchool, எனது {price} சந்தாவைச் செலுத்துகிறேன்.',
+  ],
+  '{price} for 30 days': ['දින 30කට {price}', '30 நாட்களுக்கு {price}'],
+  'for 30 days': ['දින 30 සඳහා', '30 நாட்களுக்கு'],
+  '{from} to {to}': ['{from} සිට {to} දක්වා', '{from} முதல் {to} வரை'],
+  'Pay GoSchool': ['GoSchool වෙත ගෙවන්න', 'GoSchool க்குச் செலுத்து'],
+  "GoSchool's bank account": ['GoSchool බැංකු ගිණුම', 'GoSchool வங்கிக் கணக்கு'],
+  'GoSchool has not added bank details yet. Message GoSchool on WhatsApp.': [
+    'GoSchool තවම බැංකු විස්තර එක් කර නැත. WhatsApp හරහා GoSchool අමතන්න.',
+    'GoSchool இன்னும் வங்கி விவரங்களைச் சேர்க்கவில்லை. WhatsApp இல் GoSchool க்குச் செய்தி அனுப்புங்கள்.',
+  ],
+  'Bank details copied': ['බැංකු විස්තර පිටපත් කළා', 'வங்கி விவரங்கள் நகலெடுக்கப்பட்டன'],
+  'Payment receipt': ['ගෙවීම් රිසිට්පත', 'கட்டண ரசீது'],
+  'Add a photo of the receipt': ['රිසිට්පතේ ඡායාරූපයක් එක් කරන්න', 'ரசீதின் புகைப்படத்தைச் சேர்க்கவும்'],
+  'Add a photo of the receipt first.': ['පළමුව රිසිට්පතේ ඡායාරූපයක් එක් කරන්න.', 'முதலில் ரசீதின் புகைப்படத்தைச் சேர்க்கவும்.'],
+  'Send to GoSchool': ['GoSchool වෙත යවන්න', 'GoSchool க்கு அனுப்பு'],
+  'Sent. GoSchool will check your payment.': ['යැව්වා. GoSchool ඔබේ ගෙවීම පරීක්ෂා කරයි.', 'அனுப்பப்பட்டது. GoSchool உங்கள் கட்டணத்தைச் சரிபார்க்கும்.'],
+  'Your payment is waiting for approval': ['ඔබේ ගෙවීම අනුමැතිය සඳහා රැඳී සිටී', 'உங்கள் கட்டணம் ஒப்புதலுக்காகக் காத்திருக்கிறது'],
+  'GoSchool will check your receipt and let you know.': ['GoSchool ඔබේ රිසිට්පත පරීක්ෂා කර ඔබට දන්වයි.', 'GoSchool உங்கள் ரசீதைச் சரிபார்த்து உங்களுக்குத் தெரிவிக்கும்.'],
+  'Your membership is suspended': ['ඔබේ සාමාජිකත්වය අත්හිටුවා ඇත', 'உங்கள் உறுப்புரிமை இடைநிறுத்தப்பட்டுள்ளது'],
+  'Pay your GoSchool subscription to use the app again. GoSchool lets you back in when it approves your payment.': [
+    'යෙදුම නැවත භාවිතා කිරීමට ඔබේ GoSchool දායක ගාස්තුව ගෙවන්න. ඔබේ ගෙවීම අනුමත කළ විට GoSchool ඔබට නැවත ඇතුළු වීමට ඉඩ දෙයි.',
+    'செயலியை மீண்டும் பயன்படுத்த உங்கள் GoSchool சந்தாவைச் செலுத்துங்கள். உங்கள் கட்டணத்தை அங்கீகரித்ததும் GoSchool உங்களை மீண்டும் அனுமதிக்கும்.',
+  ],
+  'How do parents pay?': ['දෙමාපියන් ගෙවන්නේ කෙසේද?', 'பெற்றோர் எப்படிச் செலுத்துவார்கள்?'],
+  'Monthly': ['මාසිකව', 'மாதாந்தம்'],
+  'The price a month, every month': ['සෑම මසකම මාසික ගාස්තුව', 'ஒவ்வொரு மாதமும் மாதக் கட்டணம்'],
+  'By the day': ['දිනපතා', 'நாள் கணக்கில்'],
+  'The price a day for each day the child rode': ['දරුවා ගමන් කළ සෑම දිනකටම දෛනික ගාස්තුව', 'பிள்ளை பயணித்த ஒவ்வொரு நாளுக்கும் நாள் கட்டணம்'],
+  'Which day of the month does {child} pay?': ['{child} මසේ කුමන දිනයේ ගෙවයිද?', '{child} மாதத்தின் எந்த நாளில் செலுத்துவார்?'],
+  'Pays on day {n} of the month': ['මසේ {n} වන දින ගෙවයි', 'மாதத்தின் {n}ஆம் நாளில் செலுத்துவார்'],
+  'Remind parents who are late': ['ප්‍රමාද වූ දෙමාපියන්ට මතක් කරන්න', 'தாமதமான பெற்றோருக்கு நினைவூட்டுங்கள்'],
+  'Van fees': ['වෑන් ගාස්තු', 'வேன் கட்டணங்கள்'],
+  'Nothing to pay now': ['දැනට ගෙවීමට කිසිවක් නැත', 'இப்போது செலுத்த எதுவும் இல்லை'],
+  'Due': ['ගෙවිය යුතුයි', 'செலுத்த வேண்டும்'],
+  'Counting': ['ගණන් කරමින්', 'எண்ணப்படுகிறது'],
+  'Due on {date}': ['ගෙවිය යුතු දිනය {date}', 'செலுத்த வேண்டிய நாள் {date}'],
+  '{n} days late. It was due on {date}.': ['දින {n}ක් ප්‍රමාදයි. ගෙවිය යුතු දිනය {date}.', '{n} நாட்கள் தாமதம். செலுத்த வேண்டிய நாள் {date}.'],
+  'The days are counted until the month ends.': ['මාසය අවසන් වන තුරු දින ගණන් කෙරේ.', 'மாதம் முடியும் வரை நாட்கள் எண்ணப்படுகின்றன.'],
+  '{n} days × {price}': ['දින {n} × {price}', '{n} நாட்கள் × {price}'],
 };
 
 /// Sentences the server writes in English, with {gaps} for the parts that change -> [Sinhala, Tamil].
@@ -396,9 +445,9 @@ const serverMessages = <String, List<String>>{
     '{child} க்கான ரூ. {amount} பணக் கட்டணம் பதிவு செய்யப்பட்டது ({month}).',
   ],
   'Your {month} payment for {child} was confirmed.': ['{child} සඳහා {month} ගෙවීම තහවුරු කළා.', '{child} க்கான {month} கட்டணம் உறுதிப்படுத்தப்பட்டது.'],
-  'Reminder: LKR {amount} for {child} on route {route} is due for {month}.': [
-    'මතක් කිරීමක්: {child} සඳහා {month} ගාස්තුව රු. {amount} ගෙවිය යුතුයි ({route}).',
-    'நினைவூட்டல்: {child} க்கான {month} கட்டணம் ரூ. {amount} செலுத்த வேண்டும் ({route}).',
+  'Reminder: LKR {amount} for {child} on route {route} was due on {date}.': [
+    'මතක් කිරීමක්: {child} සඳහා රු. {amount} ගාස්තුව {date} දිනට ගෙවිය යුතුව තිබුණා ({route}).',
+    'நினைவூட்டல்: {child} க்கான ரூ. {amount} கட்டணம் {date} அன்று செலுத்தப்பட்டிருக்க வேண்டும் ({route}).',
   ],
 
   // Notifications to drivers
@@ -422,13 +471,21 @@ const serverMessages = <String, List<String>>{
   ],
   'Your GoSchool account was approved.': ['ඔබේ GoSchool ගිණුම අනුමත කළා.', 'உங்கள் GoSchool கணக்கு அங்கீகரிக்கப்பட்டது.'],
   'Your GoSchool driver registration was rejected.': ['ඔබේ GoSchool රියදුරු ලියාපදිංචිය ප්‍රතික්ෂේප කළා.', 'உங்கள் GoSchool சாரதி பதிவு நிராகரிக்கப்பட்டது.'],
-  'Your GoSchool subscription of LKR {amount} for {month} is due.': [
-    'ඔබේ {month} GoSchool දායක ගාස්තුව රු. {amount} ගෙවිය යුතුයි.',
-    'உங்கள் {month} GoSchool சந்தா ரூ. {amount} செலுத்த வேண்டும்.',
+  'Your GoSchool payment was approved. You are paid until {date}.': [
+    'ඔබේ GoSchool ගෙවීම අනුමත කළා. ඔබ {date} දක්වා ගෙවා ඇත.',
+    'உங்கள் GoSchool கட்டணம் அங்கீகரிக்கப்பட்டது. {date} வரை செலுத்தப்பட்டுள்ளது.',
   ],
-  'Your GoSchool subscription for {month} is marked as paid.': [
-    'ඔබේ {month} GoSchool දායක ගාස්තුව ගෙවූ බව සටහන් කළා.',
-    'உங்கள் {month} GoSchool சந்தா செலுத்தியதாகப் பதிவு செய்யப்பட்டது.',
+  'Your GoSchool payment receipt was not accepted. Please contact GoSchool.': [
+    'ඔබේ GoSchool ගෙවීම් රිසිට්පත පිළිගත්තේ නැත. කරුණාකර GoSchool අමතන්න.',
+    'உங்கள் GoSchool கட்டண ரசீது ஏற்கப்படவில்லை. GoSchool ஐத் தொடர்புகொள்ளுங்கள்.',
+  ],
+  'Please pay your GoSchool subscription of LKR {amount}.': [
+    'කරුණාකර ඔබේ GoSchool දායක ගාස්තුව රු. {amount} ගෙවන්න.',
+    'உங்கள் GoSchool சந்தா ரூ. {amount} ஐச் செலுத்துங்கள்.',
+  ],
+  'Your GoSchool membership is suspended. Pay your subscription to use the app again.': [
+    'ඔබේ GoSchool සාමාජිකත්වය අත්හිටුවා ඇත. යෙදුම නැවත භාවිතා කිරීමට දායක ගාස්තුව ගෙවන්න.',
+    'உங்கள் GoSchool உறுப்புரிமை இடைநிறுத்தப்பட்டுள்ளது. செயலியை மீண்டும் பயன்படுத்த சந்தாவைச் செலுத்துங்கள்.',
   ],
 
   // Signing in
@@ -463,6 +520,9 @@ const serverMessages = <String, List<String>>{
 
   // Payments and uploads
   'This month is already paid': ['මෙම මාසයට දැනටමත් ගෙවා ඇත', 'இந்த மாதம் ஏற்கனவே செலுத்தப்பட்டது'],
+  'Days are still being counted until the month ends': ['මාසය අවසන් වන තුරු දින තවම ගණන් කෙරේ', 'மாதம் முடியும் வரை நாட்கள் இன்னும் எண்ணப்படுகின்றன'],
+  'Upload the payment receipt first': ['පළමුව ගෙවීම් රිසිට්පත එක් කරන්න', 'முதலில் கட்டண ரசீதைச் சேர்க்கவும்'],
+  'Your last payment is still waiting for approval': ['ඔබේ අවසන් ගෙවීම තවම අනුමැතිය සඳහා රැඳී සිටී', 'உங்கள் கடைசிக் கட்டணம் இன்னும் ஒப்புதலுக்காகக் காத்திருக்கிறது'],
   'Already confirmed': ['දැනටමත් තහවුරු කර ඇත', 'ஏற்கனவே உறுதிப்படுத்தப்பட்டது'],
   'Accepted application not found': ['මෙම ආසනය තවදුරටත් නැත', 'இந்த ஆசனம் இப்போது இல்லை'],
   'Upload the bank transfer slip first': ['පළමුව බැංකු රිසිට්පත එක් කරන්න', 'முதலில் வங்கி ரசீதைச் சேர்க்கவும்'],

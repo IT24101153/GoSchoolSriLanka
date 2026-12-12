@@ -38,6 +38,19 @@ String money(Object? amount) {
 
 String monthName(BuildContext context, int year, int month) => MaterialLocalizations.of(context).formatMonthYear(DateTime(year, month));
 
+/// A date from the server, "2027-01-05", in the phone's language.
+String date(BuildContext context, String ymd) => MaterialLocalizations.of(context).formatShortDate(DateTime.parse(ymd));
+
+/// When a month's van fee is due, in words.
+String feeWhen(BuildContext context, Map fee) => switch (fee['status']) {
+      'Counting' => tr('The days are counted until the month ends.'),
+      'Overdue' => tr('{n} days late. It was due on {date}.', {'n': fee['daysOverdue'], 'date': date(context, fee['dueOn'])}),
+      _ => tr('Due on {date}', {'date': date(context, fee['dueOn'])}),
+    };
+
+/// "12 days × LKR 800", for a route paid by the day.
+String daysTimesPrice(Map fee, Object? pricePerDay) => tr('{n} days × {price}', {'n': fee['days'], 'price': money(pricePerDay)});
+
 num parseNum(String label, String text) {
   final value = num.tryParse(text.trim());
   if (value == null) throw ApiException(0, '${tr('Enter a number')}: $label');
@@ -112,6 +125,59 @@ Future<void> callPhone(BuildContext context, String phone) async {
     if (await launchUrl(Uri(scheme: 'tel', path: phone))) return;
   } on PlatformException catch (_) {}
   if (context.mounted) showMessage(context, phone);
+}
+
+/// Opens a web page or another app; when nothing can, shows the link so it can be copied.
+Future<void> openLink(BuildContext context, Uri uri) async {
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+  } on PlatformException catch (_) {}
+  if (context.mounted) showMessage(context, '$uri');
+}
+
+/// A payment's invoice, a page the server makes, in the browser.
+Future<void> openInvoice(BuildContext context, String path) => openLink(context, Uri.parse(Api.origin + path));
+
+/// A WhatsApp chat with [number] (digits with the country code), with [message] already typed.
+Future<void> openWhatsApp(BuildContext context, String number, [String? message]) =>
+    openLink(context, Uri.https('wa.me', '/$number', message == null ? null : {'text': message}));
+
+class WhatsAppButton extends StatelessWidget {
+  const WhatsAppButton({super.key, required this.name, required this.number, this.message});
+  final String name;
+  final String number;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) => number.isEmpty
+      ? const SizedBox.shrink()
+      : IconButton(
+          style: IconButton.styleFrom(
+            backgroundColor: Tone.good.fill,
+            foregroundColor: Tone.good.color,
+            minimumSize: const Size.square(48),
+          ),
+          icon: const Icon(Icons.chat_rounded),
+          tooltip: tr('WhatsApp {name}', {'name': name}),
+          onPressed: () => openWhatsApp(context, number, message),
+        );
+}
+
+/// WhatsApp and call buttons for one person.
+class ContactButtons extends StatelessWidget {
+  const ContactButtons({super.key, required this.name, required this.phone, this.whatsApp});
+  final String name;
+  final String phone;
+  final String? whatsApp;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if ((whatsApp ?? '').isNotEmpty) ...[WhatsAppButton(name: name, number: whatsApp!), const SizedBox(width: 8)],
+          CallButton(name: name, phone: phone),
+        ],
+      );
 }
 
 class CallButton extends StatelessWidget {
@@ -323,7 +389,9 @@ class Pill extends StatelessWidget {
   /// The label for an account, seat, payment or subscription status from the server.
   factory Pill.status(String status) => switch (status) {
         'Accepted' || 'Active' => Pill(Tone.good, Icons.check_circle_rounded, tr(status)),
-        'Completed' => Pill(Tone.good, Icons.check_circle_rounded, tr('Paid')),
+        'Completed' || 'Paid' => Pill(Tone.good, Icons.check_circle_rounded, tr('Paid')),
+        'NotActive' => Pill(Tone.bad, Icons.error_rounded, tr('Not paid')),
+        'Counting' => Pill(Tone.calm, Icons.hourglass_top_rounded, tr('Counting')),
         'Declined' || 'Rejected' || 'Suspended' => Pill(Tone.bad, Icons.cancel_rounded, tr(status)),
         'Overdue' => Pill(Tone.bad, Icons.error_rounded, tr(status)),
         _ => Pill(Tone.wait, Icons.schedule_rounded, tr(status)),
@@ -427,7 +495,7 @@ class Stars extends StatelessWidget {
             const Icon(Icons.star_rounded, size: 19, color: Color(0xFFE5A100)),
             const SizedBox(width: 4),
             Text('${rating['average']}', style: context.text.titleSmall),
-            Text(' (${rating['count']})', style: context.text.bodyMedium!.copyWith(color: muted)),
+            Flexible(child: Text(' (${rating['count']})', style: context.text.bodyMedium!.copyWith(color: muted))),
           ],
         );
 }
@@ -779,8 +847,10 @@ Widget field(
   TextCapitalization capitals = TextCapitalization.none,
   String? Function(String text)? check,
   VoidCallback? onDone,
+  String? hint,
 }) {
   final input = _Input(
+    hint: hint,
     controller: controller,
     keyboard: keyboard,
     obscure: obscure,
@@ -798,6 +868,7 @@ Widget field(
 
 class _Input extends StatefulWidget {
   const _Input({
+    this.hint,
     required this.controller,
     required this.keyboard,
     required this.obscure,
@@ -817,6 +888,7 @@ class _Input extends StatefulWidget {
   final TextCapitalization capitals;
   final String? Function(String text)? check;
   final VoidCallback? onDone;
+  final String? hint;
 
   @override
   State<_Input> createState() => _InputState();
@@ -847,6 +919,8 @@ class _InputState extends State<_Input> {
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         style: context.text.bodyLarge,
         decoration: InputDecoration(
+          helperText: widget.hint,
+          helperMaxLines: 3,
           suffixIcon: widget.obscure
               ? IconButton(
                   icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined, color: muted),

@@ -27,6 +27,9 @@ class Api {
       ? _override
       : (Platform.isAndroid ? 'http://10.0.2.2:5133/api' : 'http://localhost:5133/api');
 
+  /// The server itself, for pages it serves outside the API, like invoices.
+  static final String origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+
   final HttpClient _client = HttpClient();
   String? token;
 
