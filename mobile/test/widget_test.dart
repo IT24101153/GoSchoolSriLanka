@@ -137,4 +137,9 @@ void main() {
     expect(() => parseNum('Capacity', 'abc'), throwsA(isA<Object>()));
     expect(parseNum('Capacity', ' 12 '), 12);
   });
+
+  test('a WhatsApp link keeps the message as typed', () {
+    expect('${whatsAppUri('94771234567', 'Hi Kamal & co')}', 'https://wa.me/94771234567?text=Hi%20Kamal%20%26%20co');
+    expect('${whatsAppUri('94771234567')}', 'https://wa.me/94771234567');
+  });
 }

@@ -139,8 +139,11 @@ Future<void> openLink(BuildContext context, Uri uri) async {
 Future<void> openInvoice(BuildContext context, String path) => openLink(context, Uri.parse(Api.origin + path));
 
 /// A WhatsApp chat with [number] (digits with the country code), with [message] already typed.
-Future<void> openWhatsApp(BuildContext context, String number, [String? message]) =>
-    openLink(context, Uri.https('wa.me', '/$number', message == null ? null : {'text': message}));
+/// Spaces go as %20, not +, so the message arrives the way it was written.
+Uri whatsAppUri(String number, [String? message]) =>
+    Uri.parse('https://wa.me/$number${message == null ? '' : '?text=${Uri.encodeComponent(message)}'}');
+
+Future<void> openWhatsApp(BuildContext context, String number, [String? message]) => openLink(context, whatsAppUri(number, message));
 
 class WhatsAppButton extends StatelessWidget {
   const WhatsAppButton({super.key, required this.name, required this.number, this.message});
