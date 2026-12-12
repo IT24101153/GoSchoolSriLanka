@@ -144,7 +144,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
     [HttpPost("routes")]
     public async Task<IActionResult> CreateRoute(RouteRequest req)
     {
-        var route = new DriverRoute { DriverId = DriverId, Name = req.Name, PricePerDay = req.PricePerDay, PricePerMonth = req.PricePerMonth };
+        var route = new DriverRoute { DriverId = DriverId, Name = req.Name, PricePerDay = req.PricePerDay, PricePerMonth = req.PricePerMonth, PricingType = req.PricingType };
         db.Routes.Add(route);
         await db.SaveChangesAsync();
         return Ok(Dto.Route(route));
@@ -158,6 +158,7 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
         route.Name = req.Name;
         route.PricePerDay = req.PricePerDay;
         route.PricePerMonth = req.PricePerMonth;
+        route.PricingType = req.PricingType;
         await db.SaveChangesAsync();
         return Ok(Dto.Route(route));
     }
@@ -259,9 +260,20 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
 
         a.Status = ApplicationStatus.Accepted;
         a.RespondedAt = DateTime.UtcNow;
+        a.PaymentDay = Billing.PaymentDay(a.RespondedAt.Value);
         db.Notify(a.Student.ParentId, $"Seat request for {a.Student.Name} on route {a.Route.Name} was accepted.");
         await db.SaveChangesAsync();
         return Ok(new { a.Id, a.Status, a.RespondedAt });
+    }
+
+    [HttpPut("applications/{id:int}/payment-day")]
+    public async Task<IActionResult> SetPaymentDay(int id, PaymentDayRequest req)
+    {
+        var a = await db.Applications.FirstOrDefaultAsync(x => x.Id == id && x.Route.DriverId == DriverId && x.Status == ApplicationStatus.Accepted);
+        if (a is null) return NotFound();
+        a.PaymentDay = req.PaymentDay;
+        await db.SaveChangesAsync();
+        return Ok(new { a.Id, a.PaymentDay });
     }
 
     [HttpPost("applications/{id:int}/decline")]
@@ -288,21 +300,33 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
     public async Task<IActionResult> Payments([FromQuery] int? year, [FromQuery] int? month)
     {
         var (y, m) = Period(year, month);
-        var items = await db.Applications
-            .Where(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted)
-            .Select(a => new
+        var (start, end) = Billing.MonthUtc(y, m);
+        var seats = await db.Applications
+            .Where(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted && a.RespondedAt < end)
+            .Include(a => a.Student).ThenInclude(s => s.Parent)
+            .Include(a => a.Route)
+            .Include(a => a.Payments.Where(p => p.BillingYear == y && p.BillingMonth == m))
+            .OrderBy(a => a.Student.Name)
+            .ToListAsync();
+        var pickups = await db.PickupsAsync(seats.Select(a => a.Id).ToList(), start, end);
+        var today = Billing.Today();
+        var items = seats.Select(a =>
+        {
+            var fee = Dto.Fee(a, y, m, pickups[a.Id], today);
+            return new
             {
                 applicationId = a.Id,
                 student = a.Student.Name,
-                parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber, whatsApp = Billing.WhatsApp(a.Student.Parent.WhatsAppNumber ?? a.Student.Parent.PhoneNumber) },
+                parent = new { a.Student.Parent.Id, a.Student.Parent.FullName, a.Student.Parent.PhoneNumber, whatsApp = Dto.WhatsApp(a.Student.Parent) },
                 route = a.Route.Name,
-                amountDue = a.Route.PricePerMonth,
-                payment = a.Payments
-                    .Where(p => p.BillingYear == y && p.BillingMonth == m)
-                    .Select(p => new { p.Id, p.Amount, p.Method, p.Status, p.SlipImageUrl, p.PaidAt })
-                    .FirstOrDefault(),
-            })
-            .ToListAsync();
+                a.Route.PricingType,
+                a.Route.PricePerDay,
+                a.PaymentDay,
+                amountDue = fee.Amount,
+                fee,
+                payment = fee.Payment,
+            };
+        });
         return Ok(new { year = y, month = m, items });
     }
 
@@ -310,19 +334,25 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
     public async Task<IActionResult> LogCashPayment(ManualPaymentRequest req)
     {
         var a = await db.Applications.Include(x => x.Route).Include(x => x.Student)
+            .Include(x => x.Payments.Where(p => p.BillingYear == req.BillingYear && p.BillingMonth == req.BillingMonth))
             .FirstOrDefaultAsync(x => x.Id == req.ApplicationId && x.Route.DriverId == DriverId && x.Status == ApplicationStatus.Accepted);
         if (a is null) return NotFound();
+        if (!Billing.Payable(a.Route, req.BillingYear, req.BillingMonth))
+            return Conflict(new { message = "Days are still being counted until the month ends" });
 
-        var p = await db.Payments.FirstOrDefaultAsync(x => x.ApplicationId == a.Id && x.BillingYear == req.BillingYear && x.BillingMonth == req.BillingMonth);
+        var (start, end) = Billing.MonthUtc(req.BillingYear, req.BillingMonth);
+        var fee = Dto.Fee(a, req.BillingYear, req.BillingMonth, (await db.PickupsAsync([a.Id], start, end))[a.Id], Billing.Today());
+        var p = a.Payments.FirstOrDefault();
         if (p is null)
         {
             p = new Payment { ApplicationId = a.Id, BillingYear = req.BillingYear, BillingMonth = req.BillingMonth };
             db.Payments.Add(p);
         }
-        p.Amount = req.Amount ?? a.Route.PricePerMonth;
+        p.Amount = req.Amount ?? fee.Amount;
         p.Method = PaymentMethod.Cash;
         p.Status = PaymentStatus.Completed;
         p.PaidAt = DateTime.UtcNow;
+        p.InvoiceKey ??= Billing.InvoiceKey();
         db.Notify(a.Student.ParentId, $"Cash payment of LKR {p.Amount} for {a.Student.Name} ({req.BillingYear}-{req.BillingMonth:00}) was recorded.");
         await db.SaveChangesAsync();
         return Ok(Dto.Payment(p));
@@ -338,24 +368,33 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
 
         p.Status = PaymentStatus.Completed;
         p.PaidAt = DateTime.UtcNow;
+        p.InvoiceKey ??= Billing.InvoiceKey();
         db.Notify(p.Application.Student.ParentId, $"Your {p.BillingYear}-{p.BillingMonth:00} payment for {p.Application.Student.Name} was confirmed.");
         await db.SaveChangesAsync();
         return Ok(Dto.Payment(p));
     }
 
+    /// Reminds each parent whose oldest unpaid fee is late or due today; one message per child.
     [HttpPost("reminders")]
-    public async Task<IActionResult> SendReminders(ReminderRequest req)
+    public async Task<IActionResult> SendReminders()
     {
-        var (y, m) = Period(req.BillingYear, req.BillingMonth);
-        var unpaid = await db.Applications
-            .Where(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted
-                        && !a.Payments.Any(p => p.BillingYear == y && p.BillingMonth == m && p.Status == PaymentStatus.Completed))
-            .Select(a => new { a.Student.ParentId, student = a.Student.Name, route = a.Route.Name, amount = a.Route.PricePerMonth })
+        var seats = await db.Applications
+            .Where(a => a.Route.DriverId == DriverId && a.Status == ApplicationStatus.Accepted && a.RespondedAt != null)
+            .Include(a => a.Student).Include(a => a.Route).Include(a => a.Payments)
             .ToListAsync();
-        foreach (var u in unpaid)
-            db.Notify(u.ParentId, $"Reminder: LKR {u.amount} for {u.student} on route {u.route} is due for {y}-{m:00}.");
+        if (seats.Count == 0) return Ok(new { sent = 0 });
+        var pickups = await db.PickupsAsync(seats.Select(a => a.Id).ToList(), seats.Min(a => a.RespondedAt!.Value).AddMonths(-1), DateTime.UtcNow);
+        var today = Billing.Today();
+        var sent = 0;
+        foreach (var a in seats)
+        {
+            var late = Dto.Fees(a, pickups[a.Id], today).FirstOrDefault(f => f.Status == "Overdue" || (f.Status == "Due" && f.DueOn == today));
+            if (late is null) continue;
+            db.Notify(a.Student.ParentId, $"Reminder: LKR {late.Amount:0.##} for {a.Student.Name} on route {a.Route.Name} was due on {late.DueOn:d MMM yyyy}.");
+            sent++;
+        }
         await db.SaveChangesAsync();
-        return Ok(new { sent = unpaid.Count });
+        return Ok(new { sent });
     }
 
     // --- GoSchool subscription: reachable while suspended, since paying is how a suspended driver gets back in ---
@@ -405,6 +444,8 @@ public class DriverController(GoSchoolDbContext db) : ControllerBase
 
 public record SubscriptionPaymentRequest(string SlipImageUrl);
 
+public record PaymentDayRequest([Range(1, 28)] int PaymentDay);
+
 public record VehicleRequest([MinLength(1)] string RegistrationNumber, [Range(1, 100)] int Capacity);
 
 public record StartTripRequest(int RouteId);
@@ -418,7 +459,8 @@ public record BankDetailsRequest(string BankName, string BankBranch, string Bank
 public record RouteRequest(
     string Name,
     [Range(0, 1_000_000)] decimal PricePerDay,
-    [Range(0, 1_000_000)] decimal PricePerMonth);
+    [Range(0, 1_000_000)] decimal PricePerMonth,
+    PricingType PricingType = PricingType.Monthly);
 
 public record StopRequest(
     int Sequence,
@@ -434,6 +476,3 @@ public record ManualPaymentRequest(
     [Range(1, 12)] int BillingMonth,
     [Range(0, 1_000_000)] decimal? Amount);
 
-public record ReminderRequest(
-    [Range(2024, 2100)] int? BillingYear,
-    [Range(1, 12)] int? BillingMonth);

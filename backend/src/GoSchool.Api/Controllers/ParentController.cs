@@ -161,16 +161,23 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
             .Include(a => a.Student)
             .Include(a => a.Route).ThenInclude(r => r.Driver).ThenInclude(d => d.Vehicle)
             .Include(a => a.Stop)
+            .Include(a => a.Payments)
             .OrderByDescending(a => a.AppliedAt)
             .ToListAsync();
         var myRatings = await db.Reviews.Where(r => r.ParentId == ParentId).ToDictionaryAsync(r => r.DriverId, r => r.Rating);
+        var accepted = apps.Where(a => a.Status == ApplicationStatus.Accepted && a.RespondedAt != null).ToList();
+        var pickups = accepted.Count == 0 ? Enumerable.Empty<DateTime>().ToLookup(_ => 0)
+            : await db.PickupsAsync(accepted.Select(a => a.Id).ToList(), accepted.Min(a => a.RespondedAt!.Value).AddMonths(-1), DateTime.UtcNow);
+        var today = Billing.Today();
         return Ok(apps.Select(a => new
         {
             a.Id, a.Status, a.AppliedAt, a.RespondedAt,
             tripActive = a.Status == ApplicationStatus.Accepted && a.Route.Driver.Vehicle?.TripRouteId == a.RouteId,
             myRating = myRatings.TryGetValue(a.Route.DriverId, out var mine) ? mine : (int?)null,
             student = new { a.Student.Id, a.Student.Name },
-            route = new { a.Route.Id, a.Route.Name, a.Route.PricePerDay, a.Route.PricePerMonth },
+            route = new { a.Route.Id, a.Route.Name, a.Route.PricePerDay, a.Route.PricePerMonth, a.Route.PricingType },
+            paymentDay = a.Status == ApplicationStatus.Accepted ? a.PaymentDay : (int?)null,
+            fees = a.Status == ApplicationStatus.Accepted ? Dto.Fees(a, pickups[a.Id], today).Where(f => f.Status != "Paid") : [],
             stop = Dto.Stop(a.Stop),
             vehicle = a.Route.Driver.Vehicle is null ? null : Dto.Vehicle(a.Route.Driver.Vehicle),
             driver = new
@@ -263,14 +270,18 @@ public class ParentController(GoSchoolDbContext db) : ControllerBase
         if (req.Method == PaymentMethod.Bank && string.IsNullOrWhiteSpace(req.SlipImageUrl))
             return BadRequest(new { message = "Upload the bank transfer slip first" });
 
+        if (!Billing.Payable(a.Route, req.BillingYear, req.BillingMonth))
+            return Conflict(new { message = "Days are still being counted until the month ends" });
         var p = await db.Payments.FirstOrDefaultAsync(x => x.ApplicationId == a.Id && x.BillingYear == req.BillingYear && x.BillingMonth == req.BillingMonth);
         if (p?.Status == PaymentStatus.Completed) return Conflict(new { message = "This month is already paid" });
+        var (start, end) = Billing.MonthUtc(req.BillingYear, req.BillingMonth);
+        var pickups = (await db.PickupsAsync([a.Id], start, end))[a.Id];
         if (p is null)
         {
             p = new Payment { ApplicationId = a.Id, BillingYear = req.BillingYear, BillingMonth = req.BillingMonth };
             db.Payments.Add(p);
         }
-        p.Amount = a.Route.PricePerMonth;
+        p.Amount = Billing.Fee(a.Route, Billing.DaysRidden(pickups));
         p.Method = req.Method;
         p.SlipImageUrl = req.SlipImageUrl;
         p.Status = PaymentStatus.Pending;

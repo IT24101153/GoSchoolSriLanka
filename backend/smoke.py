@@ -12,6 +12,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5133/api"
 COLOMBO = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime.now(COLOMBO)
 YEAR, MONTH = NOW.year, NOW.month
+TODAY = NOW.date()
 RUN = uuid.uuid4().hex[:8]
 
 
@@ -108,7 +109,7 @@ call("POST", f"/driver/applications/{app2['id']}/decline", token=D)
 
 # Payments: parent submits bank slip, driver confirms, reminders then find nobody unpaid
 call("POST", "/parent/payments", {"applicationId": app["id"], "billingYear": YEAR, "billingMonth": MONTH, "method": "Bank"}, token=P, expect=400)
-assert call("POST", "/driver/reminders", {}, token=D)["sent"] == 1
+assert call("POST", "/driver/reminders", {}, token=D)["sent"] == 0
 pay = call("POST", "/parent/payments", {"applicationId": app["id"], "billingYear": YEAR, "billingMonth": MONTH, "method": "Bank",
                                          "slipImageUrl": "http://example.com/slip.jpg"}, token=P)
 assert pay["status"] == "Pending" and pay["amount"] == 6000
@@ -116,13 +117,19 @@ sheet = call("GET", "/driver/payments", token=D)
 assert sheet["items"][0]["payment"]["status"] == "Pending"
 call("POST", f"/driver/payments/{pay['id']}/confirm", token=D)
 call("POST", f"/driver/payments/{pay['id']}/confirm", token=D, expect=409)
+first = next(i for i in call("GET", "/driver/payments", token=D)["items"] if i["applicationId"] == app["id"])
+NEXT_YEAR, NEXT_MONTH = (YEAR + 1, 1) if MONTH == 12 else (YEAR, MONTH + 1)
+assert first["paymentDay"] == min(TODAY.day, 28) and first["pricingType"] == "Monthly" and first["amountDue"] == 6000
+assert first["fee"]["status"] == "Paid" and first["fee"]["dueOn"] == f"{NEXT_YEAR:04d}-{NEXT_MONTH:02d}-{first['paymentDay']:02d}"
+assert first["payment"]["invoiceUrl"] is not None and first["parent"]["whatsApp"] == "94719876543"
 assert call("POST", "/driver/reminders", {}, token=D)["sent"] == 0
 call("POST", "/parent/payments", {"applicationId": app["id"], "billingYear": YEAR, "billingMonth": MONTH, "method": "Cash"}, token=P, expect=409)
 cash = call("POST", "/driver/payments", {"applicationId": app["id"], "billingYear": YEAR, "billingMonth": MONTH + 1 if MONTH < 12 else 1}, token=D)
-assert cash["method"] == "Cash" and cash["status"] == "Completed"
+assert cash["method"] == "Cash" and cash["status"] == "Completed" and cash["invoiceUrl"] is not None
+with urllib.request.urlopen(BASE[:-4] + cash["invoiceUrl"]) as r:
+    assert "HF-" in r.read().decode()
 
 # Driver subscription: receipt -> admin approves 30 days; suspended drivers only reach their subscription
-TODAY = NOW.date()
 state = call("GET", "/driver/subscription", token=D)
 assert state["state"]["status"] == "NotActive" and state["state"]["paidUntil"] is None and state["price"] == 1500
 call("POST", "/driver/subscription/payments", {"slipImageUrl": ""}, token=D, expect=400)
@@ -220,11 +227,30 @@ call("POST", "/auth/verify-email", {"code": "000000"}, token=P, expect=400)
 call("PUT", "/driver/vehicle", {"registrationNumber": f"WP-{RUN[:4]}", "capacity": 0}, token=D, expect=400)
 assert call("PUT", "/driver/vehicle", {"registrationNumber": f"WP-{RUN[:4]}", "capacity": 3}, token=D)["capacity"] == 3
 
+# Parent fees: a daily route charges the days the van picked the child up, and its current month cannot be paid yet
+daily = call("POST", "/driver/routes", {"name": "Daily run", "pricePerDay": 500, "pricePerMonth": 0, "pricingType": "Daily"}, token=D)
+assert daily["pricingType"] == "Daily"
+dstop = call("POST", f"/driver/routes/{daily['id']}/stops", {
+    "sequence": 1, "school": "Royal College", "pickupAddress": "Reid Ave", "latitude": 6.9065, "longitude": 79.8615, "arrivalTime": "07:15",
+}, token=D)
+app3 = call("POST", "/parent/applications", {"studentId": student2["id"], "routeId": daily["id"], "routeStopId": dstop["id"]}, token=P)
+call("POST", f"/driver/applications/{app3['id']}/accept", token=D)
+for _ in range(2):
+    call("POST", "/driver/trip/mark", {"applicationId": app3["id"], "type": "PickedUp"}, token=D)
+item = next(i for i in call("GET", "/driver/payments", token=D)["items"] if i["applicationId"] == app3["id"])
+assert item["pricingType"] == "Daily" and item["fee"]["days"] == 1 and item["fee"]["amount"] == 500 and item["fee"]["status"] == "Counting"
+call("POST", "/parent/payments", {"applicationId": app3["id"], "billingYear": YEAR, "billingMonth": MONTH, "method": "Cash"}, token=P, expect=409)
+call("POST", "/driver/payments", {"applicationId": app3["id"], "billingYear": YEAR, "billingMonth": MONTH}, token=D, expect=409)
+assert call("PUT", f"/driver/applications/{app3['id']}/payment-day", {"paymentDay": 28}, token=D)["paymentDay"] == 28
+call("PUT", f"/driver/applications/{app3['id']}/payment-day", {"paymentDay": 29}, token=D, expect=400)
+seat = next(a for a in call("GET", "/parent/applications", token=P) if a["id"] == app3["id"])
+assert seat["paymentDay"] == 28 and seat["route"]["pricingType"] == "Daily" and seat["fees"] == []
+
 # Live trip and ratings need an accepted seat, so they work on whatever this run accepted above
 accepted = [a for a in call("GET", "/parent/applications", token=P) if a["status"] == "Accepted"]
 assert accepted
 if accepted:
-    app = accepted[0]
+    app = next(a for a in accepted if a["route"]["pricingType"] == "Monthly")  # the daily seat already has pickups today
     assert app["tripActive"] is False and app["myRating"] is None
     call("POST", "/driver/trip/location", {"latitude": 6.9, "longitude": 79.86}, token=D, expect=409)
     call("POST", "/driver/trip/start", {"routeId": app["route"]["id"]}, token=D)

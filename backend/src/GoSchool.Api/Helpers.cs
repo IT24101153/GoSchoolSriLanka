@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using GoSchool.Api.Data;
 using GoSchool.Api.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace GoSchool.Api;
 
@@ -30,6 +31,8 @@ public static class BillingPeriod
 }
 
 public record SubscriptionState(string Status, DateOnly? PaidUntil, int? DaysOverdue);
+
+public record Fee(int Year, int Month, decimal Amount, int? Days, DateOnly DueOn, string Status, int? DaysOverdue, object? Payment);
 
 /// The date and money rules for drivers' subscriptions and parents' fees. Checked by backend/checks.cs.
 public static class Billing
@@ -70,6 +73,29 @@ public static class Billing
         var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
         return (BillingPeriod.ToUtc(start), BillingPeriod.ToUtc(start.AddMonths(1)));
     }
+
+    /// The months a seat pays for: from the month it was accepted, to this month, or to last month on a daily route
+    /// whose current month is still being counted.
+    public static List<(int Year, int Month)> MonthsOwed(DateTime acceptedUtc, PricingType type, (int Year, int Month) current)
+    {
+        var accepted = BillingPeriod.ToColombo(acceptedUtc);
+        var last = new DateOnly(current.Year, current.Month, 1).AddMonths(type == PricingType.Daily ? -1 : 0);
+        var months = new List<(int, int)>();
+        for (var m = new DateOnly(accepted.Year, accepted.Month, 1); m <= last; m = m.AddMonths(1)) months.Add((m.Year, m.Month));
+        return months;
+    }
+
+    /// A daily route's fee is only known once its month is over.
+    public static bool Payable(DriverRoute route, int year, int month) =>
+        route.PricingType != PricingType.Daily || (year, month).CompareTo(BillingPeriod.Current()) < 0;
+
+    public static string FeeStatus(PaymentStatus? payment, bool counting, DateOnly dueOn, DateOnly today) => payment switch
+    {
+        PaymentStatus.Completed => "Paid",
+        PaymentStatus.Pending => "Waiting",
+        _ when counting => "Counting",
+        _ => today > dueOn ? "Overdue" : "Due",
+    };
 
     public static int DaysRidden(IEnumerable<DateTime> pickedUpUtc) =>
         pickedUpUtc.Select(t => BillingPeriod.ToColombo(t).Date).Distinct().Count();
@@ -120,6 +146,13 @@ public static class Extensions
         return token.Length == 0 ? null : token;
     }
 
+    /// "Picked up" times for these seats in [fromUtc, toUtc), by seat.
+    public static async Task<ILookup<int, DateTime>> PickupsAsync(this GoSchoolDbContext db, ICollection<int> applicationIds, DateTime fromUtc, DateTime toUtc) =>
+        (await db.TripEvents
+            .Where(e => applicationIds.Contains(e.ApplicationId) && e.Type == TripEventType.PickedUp && e.At >= fromUtc && e.At < toUtc)
+            .Select(e => new { e.ApplicationId, e.At }).ToListAsync())
+        .ToLookup(e => e.ApplicationId, e => e.At);
+
     public static void Notify(this GoSchoolDbContext db, int userId, string message) =>
         db.Notifications.Add(new Notification { UserId = userId, Message = message });
 }
@@ -156,12 +189,30 @@ public static class Dto
 
     public static object Route(DriverRoute r) => new
     {
-        r.Id, r.Name, r.PricePerDay, r.PricePerMonth,
+        r.Id, r.Name, r.PricePerDay, r.PricePerMonth, r.PricingType,
         stops = r.Stops.OrderBy(s => s.Sequence).Select(Stop),
     };
 
     public static object Payment(Payment p) => new
     {
         p.Id, p.ApplicationId, p.BillingYear, p.BillingMonth, p.Amount, p.Method, p.Status, p.SlipImageUrl, p.PaidAt,
+        invoiceUrl = InvoiceUrl(p.InvoiceKey),
     };
+
+    /// Every month an accepted seat owes, oldest first.
+    public static IEnumerable<Fee> Fees(Application a, IEnumerable<DateTime> pickups, DateOnly today) =>
+        a.RespondedAt is null ? []
+            : Billing.MonthsOwed(a.RespondedAt.Value, a.Route.PricingType, BillingPeriod.Current()).Select(m => Fee(a, m.Year, m.Month, pickups, today));
+
+    /// One month's fee for a seat. Needs the seat's route and that month's payment; pickups are the month's "picked up" times.
+    public static Fee Fee(Application a, int year, int month, IEnumerable<DateTime> pickups, DateOnly today)
+    {
+        var payment = a.Payments.FirstOrDefault(p => p.BillingYear == year && p.BillingMonth == month);
+        var (start, end) = Billing.MonthUtc(year, month);
+        int? days = a.Route.PricingType == PricingType.Daily ? Billing.DaysRidden(pickups.Where(t => t >= start && t < end)) : null;
+        var dueOn = Billing.DueOn(year, month, a.PaymentDay);
+        var status = Billing.FeeStatus(payment?.Status, !Billing.Payable(a.Route, year, month), dueOn, today);
+        return new Fee(year, month, payment?.Amount ?? Billing.Fee(a.Route, days ?? 0), days, dueOn, status,
+            status == "Overdue" ? today.DayNumber - dueOn.DayNumber : null, payment is null ? null : Payment(payment));
+    }
 }

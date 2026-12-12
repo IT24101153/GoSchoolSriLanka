@@ -34,6 +34,21 @@ Check("days ridden", Billing.DaysRidden([colomboDay, colomboDay.AddHours(8), col
 Check("daily fee", Billing.Fee(new DriverRoute { PricingType = PricingType.Daily, PricePerDay = 800, PricePerMonth = 15000 }, 12), 9600m);
 Check("monthly fee", Billing.Fee(new DriverRoute { PricingType = PricingType.Monthly, PricePerDay = 800, PricePerMonth = 15000 }, 0), 15000m);
 
+// A seat owes every month from the one it was accepted in; a daily route's current month is still being counted.
+var octoberSeat = new DateTime(2026, 10, 15, 4, 0, 0, DateTimeKind.Utc);
+Check("monthly months owed", string.Join(",", Billing.MonthsOwed(octoberSeat, PricingType.Monthly, (2026, 12))), "(2026, 10),(2026, 11),(2026, 12)");
+Check("daily months owed", string.Join(",", Billing.MonthsOwed(octoberSeat, PricingType.Daily, (2026, 12))), "(2026, 10),(2026, 11)");
+Check("new daily seat owes nothing yet", Billing.MonthsOwed(new DateTime(2026, 12, 2, 4, 0, 0, DateTimeKind.Utc), PricingType.Daily, (2026, 12)).Count, 0);
+Check("seat across the new year", string.Join(",", Billing.MonthsOwed(new DateTime(2026, 12, 2, 4, 0, 0, DateTimeKind.Utc), PricingType.Monthly, (2027, 1))), "(2026, 12),(2027, 1)");
+
+var due = D(2027, 1, 5);
+Check("not due yet", Billing.FeeStatus(null, false, due, D(2027, 1, 4)), "Due");
+Check("due today", Billing.FeeStatus(null, false, due, due), "Due");
+Check("late", Billing.FeeStatus(null, false, due, D(2027, 1, 8)), "Overdue");
+Check("still counting", Billing.FeeStatus(null, true, due, D(2026, 12, 20)), "Counting");
+Check("waiting for the driver", Billing.FeeStatus(PaymentStatus.Pending, false, due, D(2027, 1, 8)), "Waiting");
+Check("paid", Billing.FeeStatus(PaymentStatus.Completed, false, due, D(2027, 1, 8)), "Paid");
+
 var today = Billing.Today();
 User Driver(AccountStatus status, DateOnly? paidUntil) => new() { Role = UserRole.Driver, Status = status, PaidUntil = paidUntil };
 Check("paid up", Billing.State(Driver(AccountStatus.Active, today), today), new SubscriptionState("Active", today, null));
